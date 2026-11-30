@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -13,7 +15,7 @@ val keystoreFile = file("build/taghzie.keystore")
 val keystoreB64 = file("taghzie-key.b64")
 if (!keystoreFile.exists() && keystoreB64.exists()) {
     keystoreFile.parentFile.mkdirs()
-    keystoreFile.writeBytes(java.util.Base64.getMimeDecoder().decode(keystoreB64.readText()))
+    keystoreFile.writeBytes(Base64.getMimeDecoder().decode(keystoreB64.readText()))
 }
 
 android {
