@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
@@ -13,12 +12,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.fragment.app.FragmentActivity
 import ir.taghziehoshmand.app.data.prefs.Settings
 import ir.taghziehoshmand.app.ui.RootNav
 import ir.taghziehoshmand.app.ui.theme.TaghzieTheme
 import java.util.Locale
 
-class MainActivity : ComponentActivity() {
+/** FragmentActivity برای پشتیبانی از BiometricPrompt (اثر انگشت) */
+class MainActivity : FragmentActivity() {
 
     /** هدف ناوبری از نوتیفیکیشن: (مسیر، شناسه ضربه) — شناسه برای اجرای مجدد لازم است */
     private val navTarget = mutableStateOf<Pair<String, Long>?>(null)

@@ -91,6 +91,9 @@
         </receiver>
         <receiver android:name=".service.WidgetWaterReceiver" android:exported="false" />
 
+        <!-- یادآور دوره‌ای هر ۲ ساعت (نسخه ۱.۵.۱) -->
+        <receiver android:name=".service.PeriodicReminderReceiver" android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="ir.taghziehoshmand.app.fileprovider"

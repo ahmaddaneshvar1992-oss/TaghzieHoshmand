@@ -14,8 +14,8 @@ android {
         applicationId = "ir.taghziehoshmand.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.5.0"
+        versionCode = 9
+        versionName = "1.5.1"
         resourceConfigurations += listOf("fa")
         vectorDrawables { useSupportLibrary = true }
     }
@@ -84,6 +84,9 @@ dependencies {
 
     // تشخیص آفلاین غذا با موتور بینایی روی دستگاه (نسخه ۱.۵)
     implementation("org.tensorflow:tensorflow-lite:2.14.0")
+
+    // قفل اثر انگشت (BiometricPrompt) — نسخه ۱.۵.۱
+    implementation("androidx.biometric:biometric:1.1.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

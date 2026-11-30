@@ -232,9 +232,86 @@ class BootReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 container.reminders.rescheduleAll()
+                // یادآور دوره‌ای هر ۲ ساعت هم بعد از بوت دوباره زمان‌بندی شود
+                if (container.prefs.settingsFlow.first().periodicReminder) {
+                    PeriodicReminder.schedule(context)
+                }
             } finally {
                 pending.finish()
             }
         }
+    }
+}
+
+/**
+ * یادآور دوره‌ای هر ۲ ساعت (نسخه ۱.۵.۱):
+ * نوتیفیکیشن «وقت ثبت غذا و آب» با AlarmManager تکرارشو — حتی وقتی اپ بسته است.
+ * فقط بین ۸ صبح تا ۱۱ شب ارسال می‌شود تا شب‌ها مزاحم نباشد.
+ */
+class PeriodicReminderReceiver : BroadcastReceiver() {
+
+    companion object {
+        private const val NOTIF_ID = 999002
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val hour = LocalTime.now().hour
+                if (hour < 8 || hour >= 23) return@launch // سکوت شبانه
+                // اگر کاربر قفل اپ دارد، نوتیفیکیشن محتوای خصوصی ندارد
+                val tapIntent = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
+                val tapPi = PendingIntent.getActivity(
+                    context, 888002, tapIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val nm = context.getSystemService<NotificationManager>()
+                val notif = NotificationCompat.Builder(context, TaghzieApp.CHANNEL_REMINDERS)
+                    .setSmallIcon(R.drawable.ic_logo)
+                    .setContentTitle("یادآور تغذیه هوشمند ⏰")
+                    .setContentText("دو ساعت گذشته است؛ غذا، آب یا ورزش امروز را ثبت کنید 💧")
+                    .setAutoCancel(true)
+                    .setContentIntent(tapPi)
+                    .build()
+                nm?.notify(NOTIF_ID, notif)
+            } catch (_: Exception) {
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}
+
+/** مدیریت زمان‌بندی یادآور دوره‌ای هر ۲ ساعت */
+object PeriodicReminder {
+
+    private const val REQUEST_CODE = 888001
+    private val INTERVAL_MS = 2L * 60 * 60 * 1000
+
+    private fun pendingIntent(context: Context): PendingIntent {
+        val i = Intent(context, PeriodicReminderReceiver::class.java)
+        return PendingIntent.getBroadcast(
+            context, REQUEST_CODE, i,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    fun schedule(context: Context) {
+        val alarm = context.getSystemService<AlarmManager>() ?: return
+        val first = System.currentTimeMillis() + INTERVAL_MS
+        alarm.setRepeating(AlarmManager.RTC_WAKEUP, first, INTERVAL_MS, pendingIntent(context))
+    }
+
+    fun cancel(context: Context) {
+        val alarm = context.getSystemService<AlarmManager>() ?: return
+        alarm.cancel(pendingIntent(context))
+    }
+
+    /** بر اساس سوئیچ تنظیمات، فعال یا غیرفعال می‌کند */
+    fun apply(context: Context, enabled: Boolean) {
+        if (enabled) schedule(context) else cancel(context)
     }
 }

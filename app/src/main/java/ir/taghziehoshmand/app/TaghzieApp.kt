@@ -15,6 +15,7 @@ import ir.taghziehoshmand.app.sync.HealthConnectSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** کانتینر وابستگی‌ها (تزریق دستی) */
@@ -63,6 +64,13 @@ class TaghzieApp : Application() {
         // به‌روزرسانی ویجت صفحه اصلی با داده‌های امروز هنگام باز شدن اپ
         container.appScope.launch {
             runCatching { ir.taghziehoshmand.app.service.HomeWidgetProvider.updateAll(this@TaghzieApp) }
+        }
+        // یادآور دوره‌ای هر ۲ ساعت — اگر فعال باشد پس از باز شدن اپ دوباره تضمین می‌شود
+        container.appScope.launch {
+            runCatching {
+                val s = container.prefs.settingsFlow.first()
+                if (s.periodicReminder) ir.taghziehoshmand.app.service.PeriodicReminder.schedule(this@TaghzieApp)
+            }
         }
     }
 

@@ -248,6 +248,76 @@ fun SettingsScreen(nav: NavHostController) {
 
             Spacer(Modifier.height(16.dp))
 
+            // امنیت — ورود با اثر انگشت (نسخه ۱.۵.۱)
+            SectionTitle("امنیت 🔐")
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.padding(14.dp)) {
+                    val pinSaved by container.prefs.pinFlow.collectAsState(initial = null)
+                    val bioOk = remember {
+                        runCatching {
+                            androidx.biometric.BiometricManager.from(context)
+                                .canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+                                androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS
+                        }.getOrDefault(false)
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("ورود با اثر انگشت", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                when {
+                                    pinSaved.isNullOrBlank() -> "ابتدا در ثبت‌نام رمز ۴ رقمی بگذارید تا قفل فعال شود"
+                                    !bioOk -> "این دستگاه حسگر اثر انگشت ندارد یا انگشتی ثبت نشده"
+                                    else -> "باز کردن برنامه با اثر انگشت به‌جای رمز ۴ رقمی"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.biometricUnlock,
+                            enabled = bioOk && !pinSaved.isNullOrBlank(),
+                            onCheckedChange = { on ->
+                                scope.launch { container.prefs.saveSettings(settings.copy(biometricUnlock = on)) }
+                                toast = if (on) "ورود با اثر انگشت فعال شد ✅" else "ورود با اثر انگشت غیرفعال شد"
+                            },
+                            colors = SwitchDefaults.colors(checkedTrackColor = Teal)
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // یادآوری دوره‌ای هر ۲ ساعت (نسخه ۱.۵.۱)
+            SectionTitle("یادآوری دوره‌ای ⏰")
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("یادآور نوتیفیکیشن هر ۲ ساعت", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                "هر دو ساعت یک نوتیفیکیشن برای ثبت غذا، آب یا ورزش — فقط بین ۸ صبح تا ۱۱ شب، حتی وقتی اپ بسته است",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.periodicReminder,
+                            onCheckedChange = { on ->
+                                scope.launch {
+                                    container.prefs.saveSettings(settings.copy(periodicReminder = on))
+                                    ir.taghziehoshmand.app.service.PeriodicReminder.apply(context, on)
+                                    toast = if (on) "یادآور هر ۲ ساعت فعال شد ✅" else "یادآور دوره‌ای خاموش شد"
+                                }
+                            },
+                            colors = SwitchDefaults.colors(checkedTrackColor = Teal)
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
             // هوش مصنوعی — سوئیچ خودکار آنلاین/آفلاین
             SectionTitle("هوش مصنوعی (آنلاین + آفلاین)")
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -477,7 +547,7 @@ fun SettingsScreen(nav: NavHostController) {
                 Column(Modifier.padding(14.dp)) {
                     Text("درباره «تغذیه هوشمند»", fontWeight = FontWeight.Bold, color = Navy)
                     Spacer(Modifier.height(6.dp))
-                    Text("نسخه ${Fa.num("1.5.0")} — کاملاً فارسی و آفلاین. داده‌ها فقط روی گوشی شما ذخیره می‌شوند. پایگاه غذایی: ۳۳۹ غذای ایرانی و بین‌المللی. جدید در این نسخه: تشخیص چندغذایی عکس، ثبت صوتی غذا، حافظه بلندمدت چت‌بات، هدف کالری تطبیقی، پیش‌بینی وزن، حالت رمضان، ویجت صفحه اصلی و بینایی آفلاین.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("نسخه ${Fa.num("1.5.1")} — کاملاً فارسی و آفلاین. داده‌ها فقط روی گوشی شما ذخیره می‌شوند. جدید در این نسخه: ورود با اثر انگشت، یادآور نوتیفیکیشن هر ۲ ساعت و اندازه بشقاب برای تخمین سریع کالری با ثبت صوتی.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 

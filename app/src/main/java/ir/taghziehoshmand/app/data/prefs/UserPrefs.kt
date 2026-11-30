@@ -105,7 +105,11 @@ data class Settings(
     /** ساعت افطار به‌صورت دقیقه از نیمه‌شب (پیش‌فرض ۱۸:۱۵) */
     val iftarMinute: Int = 1095,
     /** رنگ پویا (Material You) در اندروید ۱۲+ — غیرپیش‌فرض؛ تم سازمانی سرمه‌ای/فیروزه‌ای حفظ می‌شود */
-    val dynamicColor: Boolean = false
+    val dynamicColor: Boolean = false,
+    /** ورود با اثر انگشت به‌جای رمز — فقط وقتی رمز وجود دارد و دستگاه بیومتریک دارد (نسخه ۱.۵.۱) */
+    val biometricUnlock: Boolean = false,
+    /** یادآور دوره‌ای نوتیفیکیشن هر ۲ ساعت برای ثبت غذا و آب (نسخه ۱.۵.۱) */
+    val periodicReminder: Boolean = false
 ) {
     /** برچسب زمان سحر مثل ۰۴:۳۰ */
     fun suhoorLabel(): String = minuteLabel(suhoorMinute)

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -427,15 +428,54 @@ private fun AddFoodSheet(
             )
 
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(50, 100, food.servingGrams, 200, 300).distinct().forEach { preset ->
+
+            // اندازه بشقاب (نسخه ۱.۵.۱) — تخمین سریع مقدار بر اساس بشقاب و واحدهای مرجع
+            Text(
+                "🍽️ اندازه بشقاب — بر اساس سهم استاندارد (${Fa.num(food.servingGrams)} گرم):",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(8.dp))
+            val platePresets = listOf(
+                "۱/۴ بشقاب" to food.servingGrams * 0.25,
+                "نصف بشقاب" to food.servingGrams * 0.5,
+                "۳/۴ بشقاب" to food.servingGrams * 0.75,
+                "بشقاب پر" to food.servingGrams * 1.0
+            )
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                platePresets.forEach { (label, value) ->
+                    Box(
+                        Modifier
+                            .background(Teal.copy(alpha = 0.1f), RoundedCornerShape(10.dp))
+                            .clickable { grams = value.toInt().toString() }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text("$label (${Fa.gram(value)} گرم)", fontSize = 12.sp, color = Navy)
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            val unitPresets = listOf(
+                "قاشق غذاخوری" to 15,
+                "قاشق مرباخوری" to 5,
+                "کف دست" to 100,
+                "لیوان" to 200
+            )
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                unitPresets.forEach { (label, value) ->
                     Box(
                         Modifier
                             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
-                            .clickable { grams = preset.toString() }
+                            .clickable { grams = value.toString() }
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        Text("${Fa.num(preset)} گرم", fontSize = 12.sp)
+                        Text("$label (${Fa.num(value)} گرم)", fontSize = 12.sp)
                     }
                 }
             }

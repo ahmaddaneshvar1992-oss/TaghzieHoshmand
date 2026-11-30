@@ -1,6 +1,7 @@
 package ir.taghziehoshmand.app.ui.screens.auth
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,11 +30,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import ir.taghziehoshmand.app.TaghzieApp
 import ir.taghziehoshmand.app.core.Fa
 import ir.taghziehoshmand.app.ui.components.FaTextField
@@ -49,7 +54,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun AuthScreen(
     mode: AuthMode,
-    onDone: () -> Unit
+    onDone: () -> Unit,
+    showBiometric: Boolean = false
 ) {
     val container = TaghzieApp.container(androidx.compose.ui.platform.LocalContext.current)
     val scope = rememberCoroutineScope()
@@ -58,6 +64,33 @@ fun AuthScreen(
     var pin2 by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val isRegister = mode == AuthMode.REGISTER
+
+    // اثر انگشت — فقط دستگاه دارای بیومتریک (نسخه ۱.۵.۱)
+    val activity = LocalContext.current as? androidx.fragment.app.FragmentActivity
+    val biometricAvailable = remember {
+        activity != null && androidx.biometric.BiometricManager.from(activity)
+            .canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+            androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS
+    }
+    fun launchBiometric() {
+        val act = activity ?: return
+        val prompt = androidx.biometric.BiometricPrompt(
+            act,
+            ContextCompat.getMainExecutor(act),
+            object : androidx.biometric.BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: androidx.biometric.BiometricPrompt.AuthenticationResult) {
+                    onDone()
+                }
+                // خطا/لغو → کاربر با رمز وارد می‌شود؛ پیامی لازم نیست
+            }
+        )
+        val info = androidx.biometric.BiometricPrompt.PromptInfo.Builder()
+            .setTitle("ورود با اثر انگشت")
+            .setSubtitle("برای باز کردن «تغذیه هوشمند» انگشت خود را روی حسگر بگذارید")
+            .setNegativeButtonText("استفاده از رمز")
+            .build()
+        prompt.authenticate(info)
+    }
 
     Box(Modifier.fillMaxSize().background(Navy)) {
         Column(
@@ -147,6 +180,32 @@ fun AuthScreen(
                             }
                         }
                     )
+
+                    // ورود با اثر انگشت — فقط روی صفحه قفل و اگر دستگاه پشتیبانی کند
+                    if (!isRegister && showBiometric && biometricAvailable) {
+                        Spacer(Modifier.height(14.dp))
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFFE8F7FB), RoundedCornerShape(14.dp))
+                                .clickable { launchBiometric() }
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("🖐️", fontSize = 20.sp)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "ورود با اثر انگشت",
+                                    color = Navy,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
+                        // در اولین نمایش صفحه قفل، پنجره بیومتریک خودکار باز می‌شود
+                        LaunchedEffect(Unit) { launchBiometric() }
+                    }
                 }
             }
 
@@ -163,8 +222,10 @@ fun AuthScreen(
 
 enum class AuthMode { REGISTER, LOGIN }
 
-/** صفحه قفل با رمز */
+/** صفحه قفل با رمز — و اگر فعال باشد، با اثر انگشت (نسخه ۱.۵.۱) */
 @Composable
 fun LockScreen(onUnlock: () -> Unit) {
-    AuthScreen(mode = AuthMode.LOGIN, onDone = onUnlock)
+    val container = TaghzieApp.container(LocalContext.current)
+    val settings by container.prefs.settingsFlow.collectAsState(initial = ir.taghziehoshmand.app.data.prefs.Settings())
+    AuthScreen(mode = AuthMode.LOGIN, onDone = onUnlock, showBiometric = settings.biometricUnlock)
 }
