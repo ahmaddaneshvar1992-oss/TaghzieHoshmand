@@ -25,14 +25,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -90,16 +94,33 @@ fun MealLogScreen(nav: NavHostController) {
         planItems = container.planDao.forDay(today)
     }
 
-    // ===== ثبت صوتی غذا (نسخه ۱.۵): گفتار فارسی → استخراج با AI → تأیید یک‌ضربه‌ای =====
+    // ===== ثبت صوتی غذا (نسخه ۱.۵): گفتار فارسی → استخراج غذا → تأیید یک‌ضربه‌ای =====
+    // نسخهٔ ۱.۵.۲: تشخیص روی دستگاه (اندروید ۱۲+) + EXTRA_PREFER_OFFLINE + ورود دستی به‌جای گفتار
+    // استخراج غذا از متن در نبود اینترنت با پارسر آفلاین (VoiceParser) کار می‌کند.
     var voiceState by remember { mutableStateOf("idle") } // idle | listening | extracting
     var voiceTranscript by remember { mutableStateOf("") }
     var voiceItems by remember { mutableStateOf<List<ParsedFood>>(emptyList()) }
     var showVoiceSheet by remember { mutableStateOf(false) }
     var voiceMessage by remember { mutableStateOf<String?>(null) }
+    var showTextSheet by remember { mutableStateOf(false) }
+    var manualText by remember { mutableStateOf("") }
 
     val speech = remember {
-        if (android.speech.SpeechRecognizer.isRecognitionAvailable(context))
-            android.speech.SpeechRecognizer.createSpeechRecognizer(context) else null
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 31 &&
+                android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+            ) {
+                // اندروید ۱۲+: موتور تشخیص روی دستگاه — بدون اینترنت کار می‌کند
+                android.speech.SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            } else if (android.speech.SpeechRecognizer.isRecognitionAvailable(context)) {
+                android.speech.SpeechRecognizer.createSpeechRecognizer(context)
+            } else null
+        }.getOrNull()
+    }
+
+    // آزادسازی منبع تشخیص گفتار هنگام خروج از صفحه
+    DisposableEffect(speech) {
+        onDispose { runCatching { speech?.destroy() } }
     }
 
     fun logVoiceItems() {
@@ -122,10 +143,28 @@ fun MealLogScreen(nav: NavHostController) {
         }
     }
 
+    /** استخراج غذا از متن — مسیر مشترک گفتار و تایپ دستی؛ آفلاین هم کار می‌کند */
+    fun extractFromText(text: String) {
+        if (text.isBlank()) return
+        voiceTranscript = text
+        voiceMessage = null
+        voiceState = "extracting"
+        scope.launch {
+            val items = container.ai.extractFoodsFromVoice(text)
+            voiceState = "idle"
+            if (items.isNullOrEmpty()) {
+                voiceMessage = "غذایی از «$text» شناسایی نشد؛ دقیق‌تر بنویسید (مثلاً: یک بشقاب قورمه سبزی با برنج)."
+            } else {
+                voiceItems = items
+                showVoiceSheet = true
+            }
+        }
+    }
+
     fun startListening() {
         val s = speech
         if (s == null) {
-            voiceMessage = "قابلیت تشخیص گفتار روی این دستگاه در دسترس نیست."
+            voiceMessage = "قابلیت تشخیص گفتار روی این دستگاه در دسترس نیست؛ از «نوشتن به‌جای گفتن» استفاده کنید."
             return
         }
         voiceState = "listening"
@@ -133,6 +172,8 @@ fun MealLogScreen(nav: NavHostController) {
         val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
+            // اولویت با موتور آفلاین — اگر مدل آفلاین فارسی نبود، خطا به ورود دستی هدایت می‌شود
+            putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "مثلاً: دو کباب و نصف برنج خوردم")
         }
         s.setRecognitionListener(object : android.speech.RecognitionListener {
@@ -145,30 +186,26 @@ fun MealLogScreen(nav: NavHostController) {
                 voiceState = "idle"
                 voiceMessage = when (error) {
                     android.speech.SpeechRecognizer.ERROR_NO_MATCH,
-                    android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "صدایی شنیده نشد؛ دوباره تلاش کنید."
+                    android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "صدایی شنیده نشد؛ دوباره تلاش کنید یا جمله را بنویسید."
                     android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "مجوز میکروفن داده نشده است."
-                    else -> "تشخیص گفتار ناموفق بود؛ دوباره تلاش کنید یا دستی ثبت کنید."
+                    android.speech.SpeechRecognizer.ERROR_NETWORK,
+                    android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+                    android.speech.SpeechRecognizer.ERROR_SERVER -> {
+                        // سرویس ابری در دسترس نیست → ورود دستی پیشنهاد می‌شود؛ استخراج آفلاین کار می‌کند
+                        showTextSheet = true
+                        "تشخیص گفتار ابری در دسترس نیست؛ جملهٔ خود را بنویسید — استخراج غذا بدون اینترنت کار می‌کند ✍️"
+                    }
+                    else -> "تشخیص گفتار ناموفق بود؛ دوباره تلاش کنید یا جمله را بنویسید."
                 }
             }
             override fun onResults(results: android.os.Bundle?) {
                 val text = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                 if (text.isNullOrBlank()) {
                     voiceState = "idle"
-                    voiceMessage = "متنی شنیده نشد؛ دوباره تلاش کنید."
+                    voiceMessage = "متنی شنیده نشد؛ دوباره تلاش کنید یا جمله را بنویسید."
                     return
                 }
-                voiceTranscript = text
-                voiceState = "extracting"
-                scope.launch {
-                    val items = container.ai.extractFoodsFromVoice(text)
-                    voiceState = "idle"
-                    if (items.isNullOrEmpty()) {
-                        voiceMessage = "غذایی از جمله «$text» شناسایی نشد؛ دقیق‌تر بگویید یا دستی ثبت کنید."
-                    } else {
-                        voiceItems = items
-                        showVoiceSheet = true
-                    }
-                }
+                extractFromText(text)
             }
             override fun onPartialResults(partialResults: android.os.Bundle?) {}
             override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
@@ -413,6 +450,19 @@ fun MealLogScreen(nav: NavHostController) {
                 container = Color(0xFF0E7490),
                 onClick = { startVoiceFlow() }
             )
+            // ورود دستی به‌جای گفتار — حتی کامل آفلاین کار می‌کند (نسخهٔ ۱.۵.۲)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "یا جمله را بنویسید ✍️",
+                color = Teal,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showTextSheet = true }
+                    .padding(vertical = 6.dp)
+            )
             voiceMessage?.let {
                 Spacer(Modifier.height(6.dp))
                 Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xFFEF4444))
@@ -421,7 +471,7 @@ fun MealLogScreen(nav: NavHostController) {
         }
     }
 
-    // شیت تأیید غذاهای شناسایی‌شده از گفتار
+    // شیت تأیید غذاهای شناسایی‌شده از گفتار یا نوشتار
     if (showVoiceSheet) {
         ModalBottomSheet(onDismissRequest = { showVoiceSheet = false }) {
             Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 24.dp)) {
@@ -459,5 +509,44 @@ fun MealLogScreen(nav: NavHostController) {
                 )
             }
         }
+    }
+
+    // ورود دستی جملهٔ غذایی — مسیر جایگزین گفتار (کاملاً آفلاین)
+    if (showTextSheet) {
+        AlertDialog(
+            onDismissRequest = { showTextSheet = false },
+            title = { Text("نوشتن به‌جای گفتن ✍️", color = MaterialTheme.colorScheme.onSurface) },
+            text = {
+                Column {
+                    Text(
+                        "این روش حتی بدون اینترنت کار می‌کند. مثلاً بنویسید:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text("«دو کباب و یک بشقاب برنج خوردم»", style = MaterialTheme.typography.bodySmall, color = Teal)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = manualText,
+                        onValueChange = { manualText = it },
+                        placeholder = { Text("چه خوردید؟") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (manualText.isNotBlank()) {
+                            showTextSheet = false
+                            extractFromText(manualText.trim())
+                        }
+                    },
+                    enabled = manualText.isNotBlank()
+                ) { Text("استخراج غذاها", color = Teal) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTextSheet = false }) { Text("انصراف") }
+            }
+        )
     }
 }
