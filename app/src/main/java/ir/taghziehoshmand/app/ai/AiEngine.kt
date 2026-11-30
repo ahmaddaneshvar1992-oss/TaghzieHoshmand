@@ -37,7 +37,7 @@ import kotlin.math.abs
  * - حافظه بلندمدت چت‌بات (System prompt داینامیک + استخراج نکات ماندگار)
  * - کانتکست موتور تطبیقی: TDEE واقعی، روند وزن و پیش‌بینی آینده در پاسخ‌های AI
  * - تحلیل چندغذایی یک عکس با ثبت جداگانهٔ هر غذا در «ثبت وعده»
- * - استخراج غذا از جمله صوتی (ثبت صوتی)
+ * - استخراج غذا از جمله صوتی (ثبت صوتی) — از ۱.۵.۲ کاملاً آفلاین هم کار می‌کند
  */
 class AiEngine(
     private val context: Context,
@@ -320,23 +320,28 @@ class AiEngine(
     }
 
     /**
-     * استخراج غذا از جمله صوتی (ثبت صوتی — نسخه ۱.۵).
-     * خروجی null یعنی: اینترنت قطع بود، سرویس خطا داد یا غذایی شناسایی نشد.
+     * استخراج غذا از جملهٔ صوتی (ثبت صوتی — رفع کارکرد آفلاین در نسخهٔ ۱.۵.۲):
+     * آنلاین → سرویس ابری؛ در خطای سرویس یا قطع اینترنت → پارسر آفلاین محلی
+     * (VoiceParser) روی پایگاه دادهٔ داخلی غذا — بدون هیچ وابستگی شبکه‌ای.
      */
     suspend fun extractFoodsFromVoice(text: String): List<ParsedFood>? {
         if (text.isBlank()) return null
         val settings = prefs.settingsFlow.first()
-        if (!connectivity.now()) return null
-        val cfg = settings.ai.effective()
-        val out = try {
-            AiHttp.chat(cfg.baseUrl, cfg.apiKey, cfg.model,
-                listOf(AiMsg("system", Prompts.VOICE_EXTRACT + text)),
-                maxTokens = 350, temperature = 0.2)
-        } catch (e: Exception) {
-            return null
+        if (connectivity.now()) {
+            try {
+                val cfg = settings.ai.effective()
+                val out = AiHttp.chat(cfg.baseUrl, cfg.apiKey, cfg.model,
+                    listOf(AiMsg("system", Prompts.VOICE_EXTRACT + text)),
+                    maxTokens = 350, temperature = 0.2)
+                val items = parseFoodItems(out)
+                if (items.isNotEmpty()) return items
+            } catch (e: Exception) {
+                // فال‌بک خودکار به پارسر آفلاین
+            }
         }
-        val items = parseFoodItems(out)
-        return if (items.isEmpty()) null else items
+        // آفلاین: پارسر محلی روی پایگاه دادهٔ داخلی غذا — بدون اینترنت کار می‌کند
+        val offline = runCatching { VoiceParser.parse(text, foodDao.pool()) }.getOrDefault(emptyList())
+        return if (offline.isEmpty()) null else offline
     }
 
     private fun scaleForUpload(bmp: Bitmap): Bitmap {
