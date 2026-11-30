@@ -2,7 +2,13 @@
 
 ## نسخه ۱.۵.۲ — آپدیت بدون حذف نصب + ثبت صوتی آفلاین
 
-**در حال ساخت** — `versionCode=10`، `versionName=1.5.2`
+**APK ساخته و منتشر شد ✅** — `versionCode=10`، `versionName=1.5.2`
+
+فایل نصبی (۶۲٫۷ مگابایت، اندروید ۸ به بالا):
+https://github.com/ahmaddaneshvar1992-oss/TaghzieHoshmand/releases/download/v1.5.2/TaghzieHoshmand-v1.5.2.apk
+
+بیلد CI ران #۱۵ (commit `e1fe8c2`) با موفقیت تمام شد؛ امضای APK با keytool/androguard تأیید شد:
+اثر انگشت SHA-256 گواهی = `F0:41:04:B6:21:B0:0F:B2:D7:9E:56:6C:1C:F8:28:33:99:C8:E9:BB:2F:CC:6C:7C:0A:FB:98:B0:38:40:11:7B` (همان کلید ثابت `taghzie`).
 
 ### دو رفع اصلی این نسخه
 
