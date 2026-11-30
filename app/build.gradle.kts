@@ -6,6 +6,16 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// ===== امضای ثابت نسخه‌ها (رفع مشکل «حذف و نصب مجدد پس از هر آپدیت» — نسخه ۱.۵.۲) =====
+// کلید از taghzie-key.b64 رمزگشایی و در پوشه build ذخیره می‌شود؛ هر بیلد محلی و CI
+// با همین یک کلید امضا می‌شود، بنابراین آپدیت‌ها مستقیم روی نسخه قبلی نصب می‌شوند.
+val keystoreFile = file("build/taghzie.keystore")
+val keystoreB64 = file("taghzie-key.b64")
+if (!keystoreFile.exists() && keystoreB64.exists()) {
+    keystoreFile.parentFile.mkdirs()
+    keystoreFile.writeBytes(java.util.Base64.getMimeDecoder().decode(keystoreB64.readText()))
+}
+
 android {
     namespace = "ir.taghziehoshmand.app"
     compileSdk = 35
@@ -14,16 +24,28 @@ android {
         applicationId = "ir.taghziehoshmand.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.5.1"
+        versionCode = 10
+        versionName = "1.5.2"
         resourceConfigurations += listOf("fa")
         vectorDrawables { useSupportLibrary = true }
     }
 
+    signingConfigs {
+        create("appKey") {
+            storeFile = keystoreFile
+            storePassword = "TaghzieUpdate2026"
+            keyAlias = "taghzie"
+            keyPassword = "TaghzieUpdate2026"
+            storeType = "PKCS12"
+        }
+    }
+
     buildTypes {
+        debug { signingConfig = signingConfigs.getByName("appKey") }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("appKey")
         }
     }
     compileOptions {
