@@ -117,5 +117,9 @@ dependencies {
     // اجرای مدل زبانی پیشرفته روی دستگاه (Qwen2.5 — دانلود اختیاری ~۱٫۶ گیگابایت) — نسخهٔ ۱.۵.۳
     implementation("com.google.mediapipe:tasks-genai:0.10.35")
 
+    // موتور تشخیص گفتار کاملاً آفلاین فارسی (Vosk — مدل اختیاری ~۱٫۷ گیگابایت) — نسخهٔ ۱.۵.۳
+    implementation("com.alphacephei:vosk-android:0.3.47")
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
