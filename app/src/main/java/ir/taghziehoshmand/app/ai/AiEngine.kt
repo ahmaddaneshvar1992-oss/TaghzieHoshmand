@@ -38,6 +38,9 @@ import kotlin.math.abs
  * - کانتکست موتور تطبیقی: TDEE واقعی، روند وزن و پیش‌بینی آینده در پاسخ‌های AI
  * - تحلیل چندغذایی یک عکس با ثبت جداگانهٔ هر غذا در «ثبت وعده»
  * - استخراج غذا از جمله صوتی (ثبت صوتی) — از ۱.۵.۲ کاملاً آفلاین هم کار می‌کند
+ *
+ * جدید در نسخه ۱.۵.۳: «مدل هوشمند روی دستگاه» — اگر کاربر مدل Qwen2.5-1.5B را در
+ * تنظیمات دانلود کند، پاسخ‌های آفلاین چت از همان مدل (MediaPipe LlmInference) تولید می‌شود.
  */
 class AiEngine(
     private val context: Context,
@@ -131,13 +134,13 @@ class AiEngine(
 
             // اینترنت قطع است → پاسخ فوری آفلاین، بدون انتظار برای تایم‌اوت شبکه
             !netUp ->
-                offlineReply(text, snap) + "\n\n📶 اینترنت در دسترس نیست؛ پاسخ از پایگاه دانش داخلی داده شد. با وصل شدن اینترنت، پاسخ‌های ابری فعال می‌شوند."
+                offlineReply(text, snap) + "\n\n📶 اینترنت در دسترس نیست؛ پاسخ به‌صورت آفلاین (مدل روی دستگاه یا پایگاه دانش داخلی) داده شد. با وصل شدن اینترنت، پاسخ‌های ابری فعال می‌شوند."
 
             // آنلاین: سرویس ابری (کاربر یا پیش‌فرض رایگان) — در خطا فال‌بک آفلاین
             else -> try {
                 chatViaApi(settings.ai.effective(), text, snap)
             } catch (e: Exception) {
-                offlineReply(text, snap) + "\n\n⚠️ ${e.message?.take(180) ?: "سرویس ابری موقتاً در دسترس نبود"}\nدر همین حال پاسخ از پایگاه دانش داخلی داده شد."
+                offlineReply(text, snap) + "\n\n⚠️ ${e.message?.take(180) ?: "سرویس ابری موقتاً در دسترس نبود"}\nدر همین حال پاسخ به‌صورت آفلاین داده شد."
             }
         }
         chatDao.insert(ChatMsg(role = 1, text = reply))
@@ -206,6 +209,22 @@ class AiEngine(
     }
 
     private suspend fun offlineReply(text: String, snap: UserSnapshot): String {
+        // نسخهٔ ۱.۵.۳: اگر «مدل هوشمند روی دستگاه» دانلود شده باشد، پاسخ اصلی از همان مدل
+        // تولید می‌شود (کیفیت نزدیک به چت ابری، کاملاً بدون اینترنت)؛ در هر خطا یا نبود مدل،
+        // متخصص آفلاین داخلی (پایگاه دانش + پایگاه دادهٔ ۳۳۹ غذایی) پاسخ می‌دهد.
+        if (LocalLlm.isInstalled(context)) {
+            val settings = prefs.settingsFlow.first()
+            val prompt = buildString {
+                append(dynamicSystemPrompt(settings))
+                append("\n\n")
+                append(Prompts.userContext(OfflineContext.summary(snap)))
+                adaptiveInsightText()?.let { append("\n").append(it) }
+                append("\n\nپرسش کاربر: ").append(text)
+                append("\nپاسخ (فقط فارسی، مفید، مختصر و بدون تکرار پرسش):")
+            }
+            val local = runCatching { LocalLlm.generate(context, prompt) }.getOrNull()
+            if (!local.isNullOrBlank()) return local
+        }
         val expert = OfflineExpert { q -> foodDao.search(q).first() }
         return expert.reply(text, snap)
     }

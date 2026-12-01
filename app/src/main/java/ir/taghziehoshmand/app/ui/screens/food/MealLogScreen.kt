@@ -30,6 +30,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -55,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import ir.taghziehoshmand.app.TaghzieApp
+import ir.taghziehoshmand.app.ai.OfflineSpeechModel
 import ir.taghziehoshmand.app.ai.ParsedFood
 import ir.taghziehoshmand.app.core.DayUtil
 import ir.taghziehoshmand.app.core.Fa
@@ -95,15 +97,18 @@ fun MealLogScreen(nav: NavHostController) {
     }
 
     // ===== ثبت صوتی غذا (نسخه ۱.۵): گفتار فارسی → استخراج غذا → تأیید یک‌ضربه‌ای =====
-    // نسخهٔ ۱.۵.۲: تشخیص روی دستگاه (اندروید ۱۲+) + EXTRA_PREFER_OFFLINE + ورود دستی به‌جای گفتار
+    // نسخهٔ ۱.۵.۳: اولویت با موتور کاملاً آفلاین Vosk (مدل اختیاری ۱٫۷ گیگی)؛
+    // سپس تشخیص روی دستگاه اندروید ۱۲+ و در نهایت ورود دستی به‌جای گفتار.
     // استخراج غذا از متن در نبود اینترنت با پارسر آفلاین (VoiceParser) کار می‌کند.
-    var voiceState by remember { mutableStateOf("idle") } // idle | listening | extracting
+    var voiceState by remember { mutableStateOf("idle") } // idle | preparing | listening | extracting
     var voiceTranscript by remember { mutableStateOf("") }
+    var voicePartial by remember { mutableStateOf("") }
     var voiceItems by remember { mutableStateOf<List<ParsedFood>>(emptyList()) }
     var showVoiceSheet by remember { mutableStateOf(false) }
     var voiceMessage by remember { mutableStateOf<String?>(null) }
     var showTextSheet by remember { mutableStateOf(false) }
     var manualText by remember { mutableStateOf("") }
+    val speechModelStatus by OfflineSpeechModel.status.collectAsState()
 
     val speech = remember {
         runCatching {
@@ -122,6 +127,11 @@ fun MealLogScreen(nav: NavHostController) {
     DisposableEffect(speech) {
         onDispose { runCatching { speech?.destroy() } }
     }
+    DisposableEffect(Unit) {
+        onDispose { OfflineSpeechModel.stopListening() }
+    }
+
+    LaunchedEffect(Unit) { OfflineSpeechModel.resumePending(context) }
 
     fun logVoiceItems() {
         val items = voiceItems
@@ -147,6 +157,7 @@ fun MealLogScreen(nav: NavHostController) {
     fun extractFromText(text: String) {
         if (text.isBlank()) return
         voiceTranscript = text
+        voicePartial = ""
         voiceMessage = null
         voiceState = "extracting"
         scope.launch {
@@ -161,10 +172,42 @@ fun MealLogScreen(nav: NavHostController) {
         }
     }
 
+    /** تشخیص گفتار با موتور کاملاً آفلاین Vosk — بدون اینترنت و بدون سرویس گوگل (نسخهٔ ۱.۵.۳) */
+    fun startVoskListening() {
+        voiceState = "preparing"
+        voiceMessage = null
+        voicePartial = ""
+        OfflineSpeechModel.startListeningAsync(
+            context,
+            onReady = { voiceState = "listening" },
+            onPartial = { p -> voicePartial = p },
+            onFinal = { text ->
+                voicePartial = ""
+                if (text.isNotBlank()) {
+                    extractFromText(text)
+                } else {
+                    voiceState = "idle"
+                    voiceMessage = "چیزی شنیده نشد؛ دوباره تلاش کنید یا جمله را بنویسید."
+                }
+            },
+            onError = { msg ->
+                voiceState = "idle"
+                voicePartial = ""
+                voiceMessage = msg
+            }
+        )
+    }
+
     fun startListening() {
+        // اولویت با موتور گفتار آفلاین Vosk — اگر مدل دانلود شده باشد، تشخیص
+        // کاملاً روی دستگاه و بدون سرویس گوگل انجام می‌شود
+        if (OfflineSpeechModel.isReady(context)) {
+            startVoskListening()
+            return
+        }
         val s = speech
         if (s == null) {
-            voiceMessage = "قابلیت تشخیص گفتار روی این دستگاه در دسترس نیست؛ از «نوشتن به‌جای گفتن» استفاده کنید."
+            voiceMessage = "قابلیت تشخیص گفتار روی این دستگاه در دسترس نیست؛ از «نوشتن به‌جای گفتن» استفاده کنید یا مدل گفتار آفلاین را دانلود کنید."
             return
         }
         voiceState = "listening"
@@ -195,7 +238,7 @@ fun MealLogScreen(nav: NavHostController) {
                         showTextSheet = true
                         "تشخیص گفتار ابری در دسترس نیست؛ جملهٔ خود را بنویسید — استخراج غذا بدون اینترنت کار می‌کند ✍️"
                     }
-                    else -> "تشخیص گفتار ناموفق بود؛ دوباره تلاش کنید یا جمله را بنویسید."
+                    else -> "تشخیص گفتار ناموفق بود؛ دوباره تلاش کنید یا جمله را بنویسید. برای تشخیص مطمئن و همیشه‌آفلاین، مدل گفتار فارسی را دانلود کنید."
                 }
             }
             override fun onResults(results: android.os.Bundle?) {
@@ -211,6 +254,11 @@ fun MealLogScreen(nav: NavHostController) {
             override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
         })
         s.startListening(intent)
+    }
+
+    fun stopVoiceListening() {
+        runCatching { speech?.stopListening() }
+        OfflineSpeechModel.stopListening()
     }
 
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -441,15 +489,40 @@ fun MealLogScreen(nav: NavHostController) {
             Spacer(Modifier.height(8.dp))
             PrimaryButton(
                 text = when (voiceState) {
-                    "listening" -> "در حال شنیدن… بگویید چه خوردید"
+                    "preparing" -> "در حال آماده‌سازی موتور گفتار آفلاین…"
+                    "listening" -> "در حال شنیدن… برای پایان گفتار بزنید"
                     "extracting" -> "در حال استخراج غذاها…"
                     else -> "ثبت صوتی غذا"
                 },
-                emoji = if (voiceState == "idle") "🎤" else "⏳",
-                enabled = voiceState == "idle",
+                emoji = when (voiceState) {
+                    "preparing" -> "⏳"
+                    "listening" -> "⏹"
+                    "extracting" -> "⏳"
+                    else -> "🎤"
+                },
+                enabled = voiceState == "idle" || voiceState == "preparing" || voiceState == "listening",
                 container = Color(0xFF0E7490),
-                onClick = { startVoiceFlow() }
+                onClick = {
+                    if (voiceState == "preparing" || voiceState == "listening") {
+                        // پایان گفتار — نتیجهٔ شنیده‌شده استخراج می‌شود
+                        voiceState = "idle"
+                        stopVoiceListening()
+                    } else {
+                        startVoiceFlow()
+                    }
+                }
             )
+            // نمایش زندهٔ جملهٔ در حال شنیده‌شدن (موتور آفلاین Vosk)
+            if ((voiceState == "listening" || voiceState == "preparing") && voicePartial.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "شنیده شد: «$voicePartial»",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Teal,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             // ورود دستی به‌جای گفتار — حتی کامل آفلاین کار می‌کند (نسخهٔ ۱.۵.۲)
             Spacer(Modifier.height(4.dp))
             Text(
@@ -466,6 +539,84 @@ fun MealLogScreen(nav: NavHostController) {
             voiceMessage?.let {
                 Spacer(Modifier.height(6.dp))
                 Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xFFEF4444))
+            }
+
+            // کارت دانلود موتور گفتار آفلاین (نسخهٔ ۱.۵.۳) — تا وقتی مدل نصب نیست نمایش داده می‌شود
+            if (!OfflineSpeechModel.isReady(context)) {
+                Spacer(Modifier.height(8.dp))
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        when (val st = speechModelStatus) {
+                            is OfflineSpeechModel.Status.Downloading -> {
+                                val pct = if (st.total > 0) ((st.downloaded * 100) / st.total).toInt() else 0
+                                Text(
+                                    "در حال دانلود مدل گفتار آفلاین… ${Fa.num(pct)}٪",
+                                    fontWeight = FontWeight.Bold,
+                                    color = Teal,
+                                    fontSize = 13.sp
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                LinearProgressIndicator(
+                                    progress = { st.downloaded.toFloat() / st.total.toFloat() },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    "${Fa.num((st.downloaded / 1_000_000L).toInt())} از ${Fa.num((st.total / 1_000_000L).toInt())} مگابایت — می‌توانید از برنامه خارج شوید؛ دانلود با نوتیفیکیشن سیستم در پس‌زمینه ادامه دارد.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                TextButton(onClick = { OfflineSpeechModel.cancelDownload(context) }) {
+                                    Text("لغو دانلود", color = Color(0xFFEF4444))
+                                }
+                            }
+                            is OfflineSpeechModel.Status.Unpacking -> {
+                                val pct = if (st.total > 0) ((st.done * 100) / st.total).toInt() else 0
+                                Text(
+                                    "در حال آماده‌سازی مدل… ${Fa.num(pct)}٪",
+                                    fontWeight = FontWeight.Bold,
+                                    color = Teal,
+                                    fontSize = 13.sp
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                LinearProgressIndicator(
+                                    progress = { st.done.toFloat() / st.total.toFloat() },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            is OfflineSpeechModel.Status.Error -> {
+                                Text(st.message, style = MaterialTheme.typography.bodySmall, color = Color(0xFFEF4444))
+                                TextButton(onClick = { OfflineSpeechModel.startDownload(context) }) {
+                                    Text("تلاش دوباره", color = Teal, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            else -> {
+                                Text(
+                                    "🎙 موتور گفتار آفلاین فارسی — تشخیص مطمئن بدون سرویس گوگل",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    "اگر ثبت صوتی پیام «گفتار ناموفق بود» می‌دهد، این مدل مشکل را حل می‌کند: یک بار حدود ۱٫۷ گیگابایت دانلود می‌شود و پس از آن تشخیص گفتار کاملاً روی خود گوشی و حتی بدون اینترنت کار می‌کند.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                PrimaryButton(
+                                    text = "دانلود مدل گفتار آفلاین (۱٫۷ گیگابایت)",
+                                    emoji = "⬇️",
+                                    container = ir.taghziehoshmand.app.ui.theme.Navy,
+                                    onClick = { OfflineSpeechModel.startDownload(context) }
+                                )
+                            }
+                        }
+                    }
+                }
             }
             Spacer(Modifier.height(120.dp))
         }
