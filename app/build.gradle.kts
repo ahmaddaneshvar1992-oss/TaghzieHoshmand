@@ -26,10 +26,12 @@ android {
         applicationId = "ir.taghziehoshmand.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.5.2"
+        versionCode = 11
+        versionName = "1.5.3"
         resourceConfigurations += listOf("fa")
         vectorDrawables { useSupportLibrary = true }
+        // کتابخانهٔ اجرای مدل هوشمند فقط برای CPUهای واقعی موبایل (کنترل حجم APK) — نسخهٔ ۱.۵.۳
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
 
     signingConfigs {
@@ -111,6 +113,9 @@ dependencies {
 
     // قفل اثر انگشت (BiometricPrompt) — نسخه ۱.۵.۱
     implementation("androidx.biometric:biometric:1.1.0")
+
+    // اجرای مدل زبانی پیشرفته روی دستگاه (Qwen2.5 — دانلود اختیاری ~۱٫۶ گیگابایت) — نسخهٔ ۱.۵.۳
+    implementation("com.google.mediapipe:tasks-genai:0.10.35")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
