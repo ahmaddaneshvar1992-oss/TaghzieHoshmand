@@ -32,11 +32,17 @@ jobs:
           name: TaghzieHoshmand-debug-apk
           path: app/build/outputs/apk/debug/*.apk
 
-      # انتشار خودکار: APK نسخهٔ ۱.۵.۳ در Releases گیت‌هاب قرار می‌گیرد
+      # انتشار خودکار: نام فایل از versionName خوانده می‌شود (بدون نیاز به ویرایش workflow)
+      - name: Resolve version
+        run: echo "VER=$(grep -oP 'versionName = \"\K[^\"]+' app/build.gradle.kts)" >> $GITHUB_ENV
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk TaghzieHoshmand-v${{ env.VER }}.apk
+
       - name: Publish APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.5.3
-          name: نسخه ۱.۵.۳ — مدل هوشمند روی دستگاه + گفتار آفلاین
-          files: app/build/outputs/apk/debug/*.apk
+          tag_name: v${{ env.VER }}
+          name: نسخه ${{ env.VER }} — تغذیه هوشمند
+          files: TaghzieHoshmand-v${{ env.VER }}.apk
           overwrite_files: true
