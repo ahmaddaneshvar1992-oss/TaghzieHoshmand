@@ -41,6 +41,13 @@ import kotlin.math.abs
  *
  * جدید در نسخه ۱.۵.۳: «مدل هوشمند روی دستگاه» — اگر کاربر مدل Qwen2.5-1.5B را در
  * تنظیمات دانلود کند، پاسخ‌های آفلاین چت از همان مدل (MediaPipe LlmInference) تولید می‌شود.
+ *
+ * جدید در نسخه ۱.۶:
+ * - «تحلیل هفته»: آمار ۷ روز اخیر (WeekAnalyzer) + تحلیل هوشمند با زنجیرهٔ
+ *   مدل روی دستگاه ← سرویس ابری ← تحلیل قاعده‌محور داخلی
+ * - «پیشنهاد جایگزین» دیتابیسی: وقتی کاربر می‌پرسد «جایگزین X چی بخورم؟» حتی بدون
+ *   مدل و بدون اینترنت، مقایسهٔ عددی جایگزین‌های سبک‌تر از پایگاه دادهٔ ۳۳۹ غذایی داده می‌شود
+ * - ثبت خودکار وعده از عکس در حالت رمضان با پنجرهٔ سحری/افطار (سحری=صبحانه، افطار=شام)
  */
 class AiEngine(
     private val context: Context,
@@ -151,6 +158,68 @@ class AiEngine(
         return reply
     }
 
+    /**
+     * تحلیل هفته (نسخهٔ ۱.۶): آمار ۷ روز اخیر جمع می‌شود؛ اگر «مدل روی دستگاه» نصب باشد
+     * تحلیل اصلی با همان مدل تولید می‌شود، در حالت آنلاین از سرویس ابری، و در نبود هر دو
+     * تحلیل قاعده‌محور داخلی (WeekAnalyzer) به‌عنوان فال‌بک نمایش داده می‌شود.
+     */
+    suspend fun weeklyAnalysisMessage(dayId: Long): String {
+        chatDao.insert(ChatMsg(role = 0, text = "[تحلیل هفته] 📊"))
+        val from = dayId - 6
+        val settings = prefs.settingsFlow.first()
+        val profile = prefs.profileFlow.first()
+        val target = profile?.targets()?.targetKcal ?: 2000.0
+        val waterGoal = profile?.waterGoalMl ?: 2500
+        val report = WeekAnalyzer.analyze(
+            meals = mealDao.between(from, dayId),
+            dayTotals = mealDao.dayTotals(from, dayId).first(),
+            waters = waterDao.between(from, dayId),
+            exercises = exerciseDao.between(from, dayId),
+            weights = weightDao.between(from, dayId),
+            steps = stepDao.between(from, dayId),
+            targetKcal = target,
+            waterGoalMl = waterGoal,
+            from = from,
+            to = dayId
+        )
+        val reply: String = if (!report.hasData) {
+            report.fallback
+        } else {
+            val snap = snapshot(dayId)
+            val question = "این آمار را مثل یک متخصص تغذیه تحلیل کن: نقاط قوت، نقاط ضعف و حداکثر سه توصیهٔ عملی و ساده بده."
+            val prompt = buildString {
+                append(dynamicSystemPrompt(settings))
+                append("\n\n")
+                append(Prompts.userContext(OfflineContext.summary(snap)))
+                append("\n\n")
+                append(report.statsText)
+                append("\n\n")
+                append(question)
+                append("\nپاسخ (فقط فارسی، مفید و مختصر):")
+            }
+            val local = if (LocalLlm.isInstalled(context))
+                runCatching { LocalLlm.generate(context, prompt) }.getOrNull() else null
+            when {
+                !local.isNullOrBlank() -> local
+                connectivity.now() && settings.aiOnline && settings.ai.ready -> try {
+                    val cfg = settings.ai.effective()
+                    AiHttp.chat(
+                        cfg.baseUrl, cfg.apiKey, cfg.model,
+                        listOf(
+                            AiMsg("system", dynamicSystemPrompt(settings)),
+                            AiMsg("user", Prompts.userContext(OfflineContext.summary(snap)) + "\n\n" + report.statsText + "\n\n" + question)
+                        )
+                    )
+                } catch (e: Exception) {
+                    report.fallback + "\n\n⚠️ سرویس ابری در دسترس نبود؛ تحلیل قاعده‌محور نمایش داده شد."
+                }
+                else -> report.fallback
+            }
+        }
+        chatDao.insert(ChatMsg(role = 1, text = reply))
+        return reply
+    }
+
     /** System prompt داینامیک: قواعد پایه + حافظه بلندمدت + حالت رمضان */
     private fun dynamicSystemPrompt(settings: ir.taghziehoshmand.app.data.prefs.Settings): String {
         val sb = StringBuilder(Prompts.CHAT_SYSTEM)
@@ -225,8 +294,37 @@ class AiEngine(
             val local = runCatching { LocalLlm.generate(context, prompt) }.getOrNull()
             if (!local.isNullOrBlank()) return local
         }
+        // نسخهٔ ۱.۶: درخواست «جایگزین X چی بخورم؟» → مقایسهٔ عددی مستقیم از پایگاه داده
+        // (دقیق‌تر از پاسخ عمومی؛ حتی بدون مدل هوشمند و کاملاً آفلاین کار می‌کند)
+        alternativeFromDb(text)?.let { return it }
         val expert = OfflineExpert { q -> foodDao.search(q).first() }
         return expert.reply(text, snap)
+    }
+
+    /**
+     * پیشنهاد جایگزین مستقیم از پایگاه داده (نسخهٔ ۱.۶) — وقتی متن کاربر درخواست «جایگزین»
+     * دارد و غذا در دیتابیس پیدا می‌شود؛ این مسیر حتی بدون مدل هوشمند و بدون اینترنت هم
+     * پاسخ عددی و دقیق می‌دهد. اگر غذا یا جایگزینی پیدا نشود null برمی‌گردد تا چت‌بات عادی پاسخ دهد.
+     */
+    private suspend fun alternativeFromDb(text: String): String? {
+        val t = text.trim()
+        if (!t.contains("جایگزین") && !t.contains("بهجای") && !t.contains("به جای")) return null
+        var q = t
+        listOf("جایگزین", "بهجای", "به جای", "چی", "بخورم", "برای", "من", "را", "رو", "خوبه", "بهتره", "کند", "دیگه", "دیگر", "چیه", "سالم", "کم", "کالری")
+            .forEach { q = q.replace(it, " ") }
+        q = q.replace(Regex("[؟?!.،,]+"), " ").replace(Regex("\\s+"), " ").trim()
+        if (q.isBlank() || q.length < 2) return null
+        val food = foodDao.search(q).first().firstOrNull() ?: return null
+        val alts = lowerCalorieAlternatives(food)
+        if (alts.isEmpty()) return null
+        return buildString {
+            append("🍃 جایگزین‌های سبک‌تر برای «").append(food.name).append("» (").append(Fa.kcal(food.kcal100)).append(" کیلوکالری در ۱۰۰ گرم):\n\n")
+            alts.forEach { a ->
+                append("• ").append(a.name).append(" — ").append(Fa.kcal(a.kcal100)).append(" کیلوکالری در ۱۰۰ گرم (")
+                append(Fa.kcal(food.kcal100 - a.kcal100)).append(" کیلوکالری کمتر)\n")
+            }
+            append("\nمقایسه‌ها بر پایهٔ ۱۰۰ گرم است؛ مقدار واقعی وعده‌تان را در «ثبت وعده» تنظیم کنید.")
+        }
     }
 
     /** تحلیل عکس غذا — نسخه چندغذایی (ایده ۱): همه غذاهای یک سفره جدا شناسایی و ثبت می‌شوند */
@@ -283,7 +381,8 @@ class AiEngine(
             // ثبت خودکار هر غذای شناسایی‌شده به‌صورت جداگانه
             val items = parseFoodItems(reply)
             val finalReply = if (items.isNotEmpty()) {
-                val mealType = mealTypeByClock()
+                // نسخهٔ ۱.۶: در حالت رمضان، وعده با پنجرهٔ سحری/افطار تعیین می‌شود
+                val mealType = mealTypeByClock(settings.ramadanMode, settings.suhoorMinute, settings.iftarMinute)
                 items.forEach { f ->
                     mealDao.insert(
                         MealEntry(
@@ -306,9 +405,22 @@ class AiEngine(
         }
     }
 
-    /** وعده بر اساس ساعت روز — برای ثبت خودکار از عکس و صوت */
-    private fun mealTypeByClock(): Int {
+    /**
+     * وعده بر اساس ساعت روز — برای ثبت خودکار از عکس.
+     * نسخهٔ ۱.۶: در حالت رمضان با پنجرهٔ سحری/افطار هماهنگ می‌شود:
+     * شب/نزدیک سحر → صبحانه (سحری) | بعد از ساعت افطار → شام (وعدهٔ افطار) | میانهٔ روز → میان‌وعده
+     */
+    private fun mealTypeByClock(ramadan: Boolean = false, suhoorMinute: Int = 270, iftarMinute: Int = 1095): Int {
         val h = LocalTime.now().hour
+        if (ramadan) {
+            val suhoorH = suhoorMinute / 60
+            val iftarH = iftarMinute / 60
+            return when {
+                h <= suhoorH + 1 -> MealType.BREAKFAST   // از افطارِ شب تا پایان سحر → سحری
+                h >= iftarH -> MealType.DINNER           // بعد از ساعت افطار → وعدهٔ افطار
+                else -> MealType.SNACK                   // میانهٔ روز (روزه) → میان‌وعده
+            }
+        }
         return when {
             h < 10 -> MealType.BREAKFAST
             h < 16 -> MealType.LUNCH
