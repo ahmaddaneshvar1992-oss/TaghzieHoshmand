@@ -88,6 +88,9 @@ fun SettingsScreen(nav: NavHostController) {
     var suhoorText by remember(settings.suhoorMinute) { mutableStateOf(settings.suhoorLabel()) }
     var iftarText by remember(settings.iftarMinute) { mutableStateOf(settings.iftarLabel()) }
 
+    // دورهٔ گزارش خروجی (نسخهٔ ۱.۶): هفتگی برای پزشک یا ۳۰ روز اخیر
+    var reportDays by remember { mutableStateOf(30) }
+
     val hcAvailable = container.healthConnect.available()
 
     // پشتیبان‌گیری و بازیابی
@@ -379,8 +382,8 @@ fun SettingsScreen(nav: NavHostController) {
                         onValueChange = { apiKey = it },
                         label = { Text("کلید API (برای سرویس پیش‌فرض لازم نیست)") },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        visualTransformation = PasswordVisualTransformation()
+                        visualTransformation = PasswordVisualTransformation(),
+                        shape = RoundedCornerShape(12.dp)
                     )
                     Spacer(Modifier.height(8.dp))
                     androidx.compose.material3.OutlinedTextField(
@@ -439,13 +442,33 @@ fun SettingsScreen(nav: NavHostController) {
             SectionTitle("خروجی گزارش")
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(14.dp)) {
-                    Text("گزارش ۳۰ روز اخیر (وعده‌ها، وزن، آب و ورزش):", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(10.dp))
+                    Text("دورهٔ گزارش (وعده‌ها، وزن، آب و ورزش):", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    // انتخاب دوره — گزارش هفتگی برای پزشک یا ۳۰ روز اخیر (نسخهٔ ۱.۶)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(7 to "هفتگی — ۷ روز اخیر 📅", 30 to "۳۰ روز اخیر 📆").forEach { (days, label) ->
+                            val selected = reportDays == days
+                            Box(
+                                Modifier
+                                    .background(if (selected) Teal else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp))
+                                    .clickable { reportDays = days }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    label,
+                                    fontSize = 12.sp,
+                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(
                             Modifier.weight(1f).background(Teal, RoundedCornerShape(12.dp)).clickable {
                                 scope.launch {
-                                    val f = container.export.exportPdf(DayUtil.today() - 29, DayUtil.today())
+                                    val f = container.export.exportPdf(DayUtil.today() - (reportDays - 1), DayUtil.today())
                                     if (f != null) share(context, container.export.shareIntent(f, "application/pdf"))
                                     else toast = "داده‌ای برای گزارش وجود ندارد"
                                 }
@@ -455,7 +478,7 @@ fun SettingsScreen(nav: NavHostController) {
                         Box(
                             Modifier.weight(1f).background(Navy, RoundedCornerShape(12.dp)).clickable {
                                 scope.launch {
-                                    val f = container.export.exportXlsx(DayUtil.today() - 29, DayUtil.today())
+                                    val f = container.export.exportXlsx(DayUtil.today() - (reportDays - 1), DayUtil.today())
                                     if (f != null) share(context, container.export.shareIntent(f, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                                     else toast = "داده‌ای برای گزارش وجود ندارد"
                                 }
@@ -465,7 +488,7 @@ fun SettingsScreen(nav: NavHostController) {
                         Box(
                             Modifier.weight(1f).background(Color(0xFF10B981), RoundedCornerShape(12.dp)).clickable {
                                 scope.launch {
-                                    val f = container.export.exportCsv(DayUtil.today() - 29, DayUtil.today())
+                                    val f = container.export.exportCsv(DayUtil.today() - (reportDays - 1), DayUtil.today())
                                     if (f != null) share(context, container.export.shareIntent(f, "text/csv"))
                                     else toast = "داده‌ای برای گزارش وجود ندارد"
                                 }
@@ -564,7 +587,7 @@ fun SettingsScreen(nav: NavHostController) {
                 Column(Modifier.padding(14.dp)) {
                     Text("درباره «تغذیه هوشمند»", fontWeight = FontWeight.Bold, color = Navy)
                     Spacer(Modifier.height(6.dp))
-                    Text("نسخه ${Fa.num("1.5.3")} — کاملاً فارسی و آفلاین. داده‌ها فقط روی گوشی شما ذخیره می‌شوند. جدید در این نسخه: موتور تشخیص گفتار کاملاً آفلاین فارسی (مدل اختیاری ۱٫۷ گیگابایتی در تنظیمات)، آپدیت بدون حذف نصب و ورود دستی به‌جای گفتار.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("نسخه ${Fa.num("1.6.0")} — کاملاً فارسی و آفلاین. داده‌ها فقط روی گوشی شما ذخیره می‌شوند. جدید در این نسخه: تحلیل هفته، سوالات آماده، گفت‌وگوی صوتی دوطرفه (پرسش با میکروفن + خواندن پاسخ با بلندگو)، گزارش PDF هفتگی برای پزشک و ثبت هوشمند وعده در حالت رمضان.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
