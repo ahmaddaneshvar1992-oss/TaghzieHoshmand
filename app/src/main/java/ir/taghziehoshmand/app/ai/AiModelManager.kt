@@ -135,7 +135,7 @@ object AiModelManager {
             live = Progress(State.DONE, MODEL_SIZE_BYTES, MODEL_SIZE_BYTES, null)
             return 1
         }
-        val dir = modelDir(appCtx).apply { mkdirs() }
+        modelDir(appCtx).apply { mkdirs() }
         if (freeBytes(appCtx) < MIN_FREE_BYTES) {
             live = Progress(
                 State.FAILED, currentBytes(appCtx), MODEL_SIZE_BYTES,
@@ -274,7 +274,7 @@ object AiModelManager {
 
     /** افزودن دادهٔ دریافتی به انتهای فایل «.part» — هیچ‌گاه بخش قبلی بازنویسی نمی‌شود */
     private fun appendStream(input: InputStream, part: File, already: Long, total: Long) {
-        modelDir(part.parentFile ?: File(".")).mkdirs()
+        part.parentFile?.mkdirs()
         val out = FileOutputStream(part, true) // append — ادامهٔ فایل
         var written = already
         var lastUpdate = written
