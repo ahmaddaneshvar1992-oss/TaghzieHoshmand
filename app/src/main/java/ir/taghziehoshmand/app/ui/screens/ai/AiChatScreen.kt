@@ -29,8 +29,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -38,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -56,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import ir.taghziehoshmand.app.TaghzieApp
+import ir.taghziehoshmand.app.ai.FaTts
+import ir.taghziehoshmand.app.ai.OfflineSpeechModel
 import ir.taghziehoshmand.app.core.DayUtil
 import ir.taghziehoshmand.app.core.Fa
 import ir.taghziehoshmand.app.data.model.ChatMsg
@@ -65,10 +70,16 @@ import ir.taghziehoshmand.app.ui.theme.Navy
 import ir.taghziehoshmand.app.ui.theme.Teal
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** چت هوش مصنوعی تغذیه — مطابق طراحی مرجع */
+/**
+ * چت هوش مصنوعی تغذیه — نسخهٔ ۱.۶:
+ * - سوالات آماده (چیپ‌ها): تحلیل هفته، کالری امروز، دیابت، شام سبک، جایگزین غذا، افطار و سحری و...
+ * - گفت‌وگوی صوتی دوطرفه: پرسش با میکروفن (Vosk آفلاین یا تشخیص سیستم) + خواندن فارسی پاسخ با بلندگو (FaTts)
+ * - تحلیل هفته: یک‌ضرب از چیپ «📊 تحلیل هفته» با مدل روی دستگاه/ابری/فال‌بک قاعده‌محور
+ */
 @Composable
 fun AiChatScreen(nav: NavHostController) {
     val context = LocalContext.current
@@ -86,6 +97,11 @@ fun AiChatScreen(nav: NavHostController) {
     var busyText by remember { mutableStateOf("در حال فکر کردن...") }
     val listState = rememberLazyListState()
 
+    // گفت‌وگوی صوتی دوطرفه (نسخهٔ ۱.۶)
+    var voiceState by remember { mutableStateOf("idle") }   // idle | listening | processing
+    var voiceNotice by remember { mutableStateOf<String?>(null) }
+    var speakingMsgId by remember { mutableStateOf<Long?>(null) }
+
     val aiModeText = when {
         !settings.aiOnline -> "⚙️ حالت آفلاین (از تنظیمات)"
         isOnline -> "🟢 آنلاین — پاسخ از هوش مصنوعی ابری"
@@ -98,6 +114,31 @@ fun AiChatScreen(nav: NavHostController) {
 
     LaunchedEffect(messages.size, sending) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
+    }
+
+    // پایان خودکار نشانگر «در حال خواندن» وقتی خوانش تمام می‌شود
+    LaunchedEffect(speakingMsgId) {
+        while (speakingMsgId != null) {
+            delay(500)
+            if (!FaTts.isSpeaking()) speakingMsgId = null
+        }
+    }
+
+    // تشخیص گفتار سیستم — روی دستگاه (اندروید ۱۲+) یا سرویس معمول؛ Vosk اولویت دارد (پایین‌تر)
+    val speech = remember {
+        runCatching {
+            if (android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(context))
+                android.speech.SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            else if (android.speech.SpeechRecognizer.isRecognitionAvailable(context))
+                android.speech.SpeechRecognizer.createSpeechRecognizer(context)
+            else null
+        }.getOrNull()
+    }
+    DisposableEffect(speech) {
+        onDispose {
+            runCatching { speech?.destroy() }
+            runCatching { FaTts.shutdown() }
+        }
     }
 
     // خواندن عکس و تحلیل — هر خطا به‌صورت پیام ربات داخل چت نمایش داده می‌شود (بدون شکست بی‌صدا)
@@ -176,15 +217,135 @@ fun AiChatScreen(nav: NavHostController) {
         if (granted) startCameraCapture() else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
-    fun send(text: String) {
+    /** ارسال متن (تایپی یا چیپ) — speakReply=true یعنی پاسخ با بلندگو خوانده شود */
+    fun send(text: String, speakReply: Boolean = false) {
         if (text.isBlank() || sending) return
         input = ""
+        FaTts.stop()
         busyText = "در حال فکر کردن..."
         scope.launch {
             sending = true
-            runCatching { container.ai.sendUserMessage(text.trim(), today) }
+            val reply = runCatching { container.ai.sendUserMessage(text.trim(), today) }.getOrNull()
             sending = false
+            if (speakReply && !reply.isNullOrBlank()) FaTts.speak(context, reply)
         }
+    }
+
+    /** تحلیل هفته — یک‌ضرب از چیپ؛ مدل روی دستگاه ← ابری ← فال‌بک قاعده‌محور (خودکار) */
+    fun runWeeklyAnalysis() {
+        if (sending) return
+        FaTts.stop()
+        busyText = "در حال تحلیل هفته 📊 (چند ثانیه)..."
+        scope.launch {
+            sending = true
+            val reply = runCatching { container.ai.weeklyAnalysisMessage(today) }.getOrNull()
+            sending = false
+            if (!reply.isNullOrBlank()) FaTts.speak(context, reply)
+        }
+    }
+
+    /** پایان گفتار — برای حالت Vosk که تا دکمهٔ توقف شنیدن ادامه می‌دهد */
+    fun stopVoice() {
+        runCatching { speech?.stopListening() }
+        OfflineSpeechModel.stopListening()
+        voiceState = "idle"
+    }
+
+    /**
+     * پرسش صوتی (نسخهٔ ۱.۶) — اولویت با موتور آفلاین Vosk (اگر مدل دانلود شده باشد)،
+     * سپس تشخیص روی دستگاه/سرویس سیستم با زبان fa-IR. متن شنیده‌شده بلافاصله ارسال
+     * و پاسخ با بلندگو خوانده می‌شود (گفت‌وگوی دوطرفه).
+     */
+    fun startVoiceQuestion() {
+        if (voiceState == "listening" || sending) return
+        FaTts.stop()
+        if (OfflineSpeechModel.isReady(context)) {
+            voiceState = "listening"
+            voiceNotice = null
+            OfflineSpeechModel.startListeningAsync(
+                context,
+                onReady = { },
+                onPartial = { },
+                onFinal = { text ->
+                    voiceState = "idle"
+                    if (text.isNotBlank()) send(text.trim(), speakReply = true)
+                    else voiceNotice = "چیزی شنیده نشد؛ دوباره تلاش کنید یا سوال را بنویسید."
+                },
+                onError = { msg ->
+                    voiceState = "idle"
+                    voiceNotice = msg
+                }
+            )
+            return
+        }
+        val s = speech
+        if (s == null) {
+            voiceNotice = "تشخیص گفتار روی این دستگاه در دسترس نیست؛ لطفاً سوال را بنویسید یا مدل گفتار آفلاین را در تنظیمات دانلود کنید."
+            return
+        }
+        voiceState = "listening"
+        voiceNotice = null
+        val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
+            putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "سوال خود را بپرسید؛ مثلاً: شام سبک چی خوبه؟")
+        }
+        s.setRecognitionListener(object : android.speech.RecognitionListener {
+            override fun onReadyForSpeech(params: android.os.Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() { voiceState = "processing" }
+            override fun onError(error: Int) {
+                voiceState = "idle"
+                voiceNotice = when (error) {
+                    android.speech.SpeechRecognizer.ERROR_NO_MATCH,
+                    android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "صدایی شنیده نشد؛ دوباره دکمهٔ میکروفن را بزنید یا سوال را بنویسید."
+                    android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "مجوز میکروفن داده نشده است."
+                    else -> "تشخیص گفتار ناموفق بود؛ سوال را بنویسید یا برای تشخیص مطمئن آفلاین، مدل گفتار فارسی را در تنظیمات دانلود کنید."
+                }
+            }
+            override fun onResults(results: android.os.Bundle?) {
+                voiceState = "idle"
+                val text = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (!text.isNullOrBlank()) send(text.trim(), speakReply = true)
+                else voiceNotice = "متنی شنیده نشد؛ دوباره تلاش کنید یا سوال را بنویسید."
+            }
+            override fun onPartialResults(partialResults: android.os.Bundle?) {}
+            override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
+        })
+        try {
+            s.startListening(intent)
+        } catch (e: Exception) {
+            voiceState = "idle"
+            voiceNotice = "اجرای میکروفن ممکن نشد؛ لطفاً سوال را بنویسید."
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startVoiceQuestion()
+        else voiceNotice = "برای پرسش صوتی، مجوز میکروفن را تأیید کنید؛ یا سوال را بنویسید."
+    }
+
+    fun startVoiceFlow() {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (granted) startVoiceQuestion() else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    // سوالات آماده (نسخهٔ ۱.۶) — یک لمس، بدون تایپ؛ «تحلیل هفته» مسیر اختصاصی دارد
+    val quickQuestions = remember {
+        listOf(
+            "📊 تحلیل هفته",
+            "🔥 کالری امروز",
+            "🩺 برای دیابت چی بخورم؟",
+            "🍽 شام سبک چی خوبه؟",
+            "🍃 جایگزین برنج سفید چی بخورم؟",
+            "🌙 پیشنهاد افطار و سحری",
+            "🥩 چقدر پروتئین لازم دارم؟",
+            "💧 وضعیت آب",
+            "⚖️ پیشرفت وزن"
+        )
     }
 
     // imePadding: وقتی صفحه‌کلید باز می‌شود، کل صفحه (و نوار ورودی) بالای صفحه‌کلید می‌آید
@@ -237,7 +398,7 @@ fun AiChatScreen(nav: NavHostController) {
                         Text("سلام ${profile?.name ?: ""}! 👋", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "مشاور تغذیه شما هستم. می‌توانید بپرسید:\n• امروز چقدر کالری خوردم؟\n• برنامه غذایی هفتگی بده\n• جایگزین برنج سفید چی بخورم؟\n• وضعیت آب و ورزش من چطوره؟",
+                            "مشاور تغذیه شما هستم. از چیپ‌های زیر یک لمس بپرسید، با میکروفن صوتی بپرسید، یا بنویسید:\n• 📊 تحلیل هفته\n• برای دیابت چی بخورم؟\n• جایگزین برنج سفید چی بخورم؟\n• وضعیت آب و ورزش من چطوره؟",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -285,7 +446,7 @@ fun AiChatScreen(nav: NavHostController) {
                             }
                         }
                     } else {
-                        // پاسخ ربات — با آواتار
+                        // پاسخ ربات — با آواتار و دکمهٔ خواندن با صدا (نسخهٔ ۱.۶)
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                             Column(Modifier.weight(1f)) {
                                 Box(
@@ -298,6 +459,26 @@ fun AiChatScreen(nav: NavHostController) {
                                         color = MaterialTheme.colorScheme.onSurface,
                                         fontSize = 13.5.sp,
                                         lineHeight = 21.sp
+                                    )
+                                }
+                                // خواندن فارسی پاسخ با بلندگو — لمس دوباره برای توقف
+                                IconButton(
+                                    onClick = {
+                                        if (speakingMsgId == m.id) {
+                                            FaTts.stop()
+                                            speakingMsgId = null
+                                        } else {
+                                            FaTts.speak(context, m.text)
+                                            speakingMsgId = m.id
+                                        }
+                                    },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.VolumeUp,
+                                        contentDescription = if (speakingMsgId == m.id) "توقف خواندن" else "خواندن پاسخ با صدا",
+                                        tint = if (speakingMsgId == m.id) Teal else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
@@ -325,16 +506,48 @@ fun AiChatScreen(nav: NavHostController) {
             }
         }
 
-        // چیپ‌های پیشنهادی
+        // نوار وضعیت گفتار صوتی (نسخهٔ ۱.۶)
+        val voiceLine = when (voiceState) {
+            "listening" -> "🎙 در حال شنیدن... سوال‌تان را بگویید"
+            "processing" -> "⏳ در حال پردازش گفتار..."
+            else -> voiceNotice ?: ""
+        }
+        if (voiceLine.isNotBlank()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(voiceLine, color = Teal, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                if (voiceState == "listening") {
+                    Text(
+                        "توقف",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .background(Teal, RoundedCornerShape(10.dp))
+                            .clickable { stopVoice() }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
+        // چیپ‌های سوالات آماده (نسخهٔ ۱.۶) — یک لمس، بدون تایپ
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)
         ) {
-            items(listOf("📅 برنامه هفتگی", "🔥 کالری امروز", "🍃 جایگزین غذا", "💧 وضعیت آب", "⚖️ پیشرفت وزن")) { chip ->
+            items(quickQuestions) { chip ->
                 Box(
                     Modifier
                         .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(20.dp))
-                        .clickable { send(chip.substringAfter(" ")) }
+                        .clickable {
+                            if (chip == "📊 تحلیل هفته") runWeeklyAnalysis()
+                            else send(chip.substringAfter(" "))
+                        }
                         .padding(horizontal = 14.dp, vertical = 8.dp)
                 ) {
                     Text(chip, fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -344,7 +557,7 @@ fun AiChatScreen(nav: NavHostController) {
 
         Spacer(Modifier.height(6.dp))
 
-        // نوار ورودی
+        // نوار ورودی — با میکروفن پرسش صوتی (نسخهٔ ۱.۶)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -379,6 +592,16 @@ fun AiChatScreen(nav: NavHostController) {
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier
+                    .size(46.dp)
+                    .background(if (voiceState == "listening") Teal else Navy, CircleShape)
+                    .clickable { startVoiceFlow() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Mic, "پرسش صوتی", tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(6.dp))
             Box(
                 Modifier
                     .size(46.dp)
