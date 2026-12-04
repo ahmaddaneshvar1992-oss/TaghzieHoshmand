@@ -26,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,7 @@ import ir.taghziehoshmand.app.TaghzieApp
 import ir.taghziehoshmand.app.core.DayUtil
 import ir.taghziehoshmand.app.core.Fa
 import ir.taghziehoshmand.app.core.JalaliDate
+import ir.taghziehoshmand.app.core.SmartWaterGoal
 import ir.taghziehoshmand.app.data.model.WaterLog
 import ir.taghziehoshmand.app.ui.components.CurvedHeader
 import ir.taghziehoshmand.app.ui.components.EmptyState
@@ -52,11 +54,12 @@ import ir.taghziehoshmand.app.ui.theme.Navy
 import ir.taghziehoshmand.app.ui.theme.Teal
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlinx.coroutines.flow.first
 
-/** پیگیری مصرف آب روزانه */
+/** پیگیری مصرف آب روزانه — با هدف آبِ هوشمند (نسخهٔ ۱.۶.۱) */
 @Composable
 fun WaterScreen(nav: NavHostController) {
     val container = TaghzieApp.container(LocalContext.current)
@@ -66,13 +69,26 @@ fun WaterScreen(nav: NavHostController) {
     val logs by container.waterDao.byDay(today).collectAsState(initial = emptyList())
     val totalMl by container.waterDao.totalMl(today).collectAsState(initial = 0)
     val profile by container.prefs.profileFlow.collectAsState(initial = null)
-    val goal = profile?.waterGoalMl ?: 2500
 
     var customDialog by remember { mutableStateOf(false) }
     var customMl by remember { mutableStateOf("") }
     var ramadanSaved by remember { mutableStateOf(false) }
     val settings by container.prefs.settingsFlow.collectAsState(initial = ir.taghziehoshmand.app.data.prefs.Settings())
     val appContext = LocalContext.current
+
+    // هدف آبِ هوشمند (نسخهٔ ۱.۶.۱): به‌جای عدد ثابت، عددِ درست برای همان روز —
+    // پایهٔ وزن (آخرین وزن ثبت‌شده یا پروفایل) + بونوس کالری ورزش امروز + بونوس گرمای فصل
+    val burnedKcal by container.exerciseDao.kcalSum(today).collectAsState(initial = 0.0)
+    var dbWeightKg by remember { mutableStateOf<Double?>(null) }
+    LaunchedEffect(Unit) { dbWeightKg = container.weightDao.latest()?.weightKg }
+    val weightKg = dbWeightKg ?: profile?.weightKg ?: 0.0
+    val smart = SmartWaterGoal.compute(
+        baseMl = profile?.waterGoalMl ?: 0,
+        weightKg = weightKg,
+        exerciseKcal = burnedKcal,
+        month = LocalDate.now().monthValue
+    )
+    val goal = smart.totalMl
 
     fun add(ml: Int) {
         scope.launch {
@@ -113,6 +129,43 @@ fun WaterScreen(nav: NavHostController) {
                             "${Fa.num((totalMl * 100 / goal.coerceAtLeast(1)).coerceAtMost(100))}٪",
                             color = Teal,
                             fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // هدف آبِ هوشمند — تفکیک شفاف عدد هدف امروز (نسخهٔ ۱.۶.۱)
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Teal.copy(alpha = 0.08f))
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("🎯", fontSize = 18.sp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "هدف آبِ هوشمند امروز: ${Fa.num(smart.totalMl)} میلی‌لیتر",
+                            fontWeight = FontWeight.Bold,
+                            color = Navy
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    val parts = mutableListOf("پایهٔ بدن: ${Fa.num(smart.baseMl)}")
+                    if (smart.exerciseBonusMl > 0) parts.add("ورزش امروز: +${Fa.num(smart.exerciseBonusMl)}")
+                    if (smart.heatBonusMl > 0) parts.add("گرمای فصل: +${Fa.num(smart.heatBonusMl)}")
+                    Text(
+                        parts.joinToString(" | "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (weightKg <= 0.0) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "💡 با ثبت وزن در صفحهٔ «پیشرفت»، هدف دقیق‌تر می‌شود.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Teal
                         )
                     }
                 }
