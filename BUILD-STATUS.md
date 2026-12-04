@@ -48,6 +48,15 @@ https://github.com/ahmaddaneshvar1992-oss/TaghzieHoshmand/releases/download/v1.6
 
 ---
 
+## ✅ اعتبارسنجی محلی بیلد نسخهٔ ۱.۶.۱
+- `:app:compileDebugKotlin` → **موفق، بدون هیچ خطای کامپایل** (JDK 17 + Gradle 8.9 + SDK 35)
+- `:app:assembleDebug` → **موفق**؛ APK تولید شد: حدود ۱۰۲٫۸ مگابایت
+- امضا: گواهی ثابت `CN=Taghzie Hooshmand, O=TaghzieHoshmand, L=Tehran, C=IR` — SHA-256 `f04104b6…` (همان کلید نسخه‌های پیشین)
+- `aapt dump badging`: `versionCode='13' versionName='1.6.1'` — `sdkVersion:'26'` (اندروید ۸ به بالا)
+- SHA-256 فایل APK: `ae55d47c9ccf6f25469355e1f8139b71e62d360a695b9cb461c3c8d3f68dac23`
+
+---
+
 ## نسخهٔ قبلی — ۱.۶.۰ (تحلیل هفته + گفت‌وگوی صوتی دوطرفه + سوالات آماده)
 - چیپ «📊 تحلیل هفته» با زنجیرهٔ مدل روی دستگاه ← ابری ← قاعده‌محور؛ ۹ چیپ سوالات آماده؛ گفت‌وگوی صوتی دوطرفه (میکروفن + 🔊 خواندن پاسخ)؛ گزارش PDF هفتگی/۳۰ روزه برای پزشک؛ ثبت رمضانی وعده از عکس.
 
