@@ -15,7 +15,7 @@ import ir.taghziehoshmand.app.data.db.WeightDao
 import ir.taghziehoshmand.app.data.model.ChatMsg
 import ir.taghziehoshmand.app.data.model.Food
 import ir.taghziehoshmand.app.data.model.FoodSource
-import ir.taghziehoshmand.app.data.model.MealEntry
+import ir.tagziehoshmand_placeholder.MealEntry
 import ir.taghziehoshmand.app.data.model.MealType
 import ir.taghziehoshmand.app.data.prefs.UserPrefs
 import kotlinx.coroutines.CoroutineScope
@@ -39,15 +39,20 @@ import kotlin.math.abs
  * - تحلیل چندغذایی یک عکس با ثبت جداگانهٔ هر غذا در «ثبت وعده»
  * - استخراج غذا از جمله صوتی (ثبت صوتی) — از ۱.۵.۲ کاملاً آفلاین هم کار می‌کند
  *
- * جدید در نسخه ۱.۵.۳: «مدل هوشمند روی دستگاه» — اگر کاربر مدل Qwen2.5-1.5B را در
+ * جدید در نسخهٔ ۱.۵.۳: «مدل هوشمند روی دستگاه» — اگر کاربر مدل Qwen2.5-1.5B را در
  * تنظیمات دانلود کند، پاسخ‌های آفلاین چت از همان مدل (MediaPipe LlmInference) تولید می‌شود.
  *
- * جدید در نسخه ۱.۶:
+ * جدید در نسخهٔ ۱.۶:
  * - «تحلیل هفته»: آمار ۷ روز اخیر (WeekAnalyzer) + تحلیل هوشمند با زنجیرهٔ
  *   مدل روی دستگاه ← سرویس ابری ← تحلیل قاعده‌محور داخلی
  * - «پیشنهاد جایگزین» دیتابیسی: وقتی کاربر می‌پرسد «جایگزین X چی بخورم؟» حتی بدون
  *   مدل و بدون اینترنت، مقایسهٔ عددی جایگزین‌های سبک‌تر از پایگاه دادهٔ ۳۳۹ غذایی داده می‌شود
  * - ثبت خودکار وعده از عکس در حالت رمضان با پنجرهٔ سحری/افطار (سحری=صبحانه، افطار=شام)
+ *
+ * جدید در نسخهٔ ۱.۶.۱:
+ * - «میان‌وعدهٔ هوشمند»: پرسش دربارهٔ میان‌وعده یا «چی بخورم» → کالری باقی‌ماندهٔ امروز +
+ *   ۵ گزینهٔ واقعی از پایگاه دادهٔ ۳۳۹ غذایی با اندازهٔ بخش منطقی؛ مسیر قطعی و کاملاً
+ *   آفلاین که در همهٔ حالت‌ها (آنلاین/آفلاین) اولویت دارد.
  */
 class AiEngine(
     private val context: Context,
@@ -133,6 +138,12 @@ class AiEngine(
         chatDao.insert(ChatMsg(role = 0, text = text))
         val settings = prefs.settingsFlow.first()
         val snap = snapshot(dayId)
+        // نسخهٔ ۱.۶.۱: درخواست میان‌وعده → پاسخ عددی «کالری باقی‌مانده + گزینه‌های واقعی»
+        // از پایگاه دادهٔ داخلی؛ این مسیر قطعی است و در همهٔ حالت‌ها (آنلاین/آفلاین) اولویت دارد
+        snackReply(text, snap)?.let {
+            chatDao.insert(ChatMsg(role = 1, text = it))
+            return it
+        }
         val netUp = connectivity.now()
         val reply: String = when {
             // کاربر حالت آفلاین را در تنظیمات انتخاب کرده
@@ -325,6 +336,27 @@ class AiEngine(
             }
             append("\nمقایسه‌ها بر پایهٔ ۱۰۰ گرم است؛ مقدار واقعی وعده‌تان را در «ثبت وعده» تنظیم کنید.")
         }
+    }
+
+    /**
+     * پیشنهاد میان‌وعده بر اساس کالری باقی‌ماندهٔ امروز (نسخهٔ ۱.۶.۱).
+     * اگر متن کاربر درخواست میان‌وعده یا «چی بخورم» بود، پاسخ دقیق و عددی از SnackSuggester
+     * (پایگاه دادهٔ ۳۳۹ غذایی با اندازهٔ بخش واقعی) ساخته می‌شود؛ بدون مدل، بدون اینترنت
+     * و بدون تاخیر. اگر پیام دربارهٔ موضوع خاصی مثل دیابت یا «جایگزینِ» یک غذا بود،
+     * null برمی‌گردد تا همان مسیر تخصصی قبلی پاسخ دهد.
+     */
+    private suspend fun snackReply(text: String, snap: UserSnapshot): String? {
+        val t = text.trim()
+        val trigger = t.contains("میان‌وعده") || t.contains("میان وعده") || t.contains("میانوعده") ||
+            t.contains("حس میل") || t.contains("گرسنه") || t.contains("گشنه") || t.contains("اسنک") ||
+            t.contains("چی بخورم") || t.contains("چي بخورم") || t.contains("چی بخورام")
+        if (!trigger) return null
+        val specialized = t.contains("جایگزین") || t.contains("بهجای") || t.contains("به جای") ||
+            t.contains("دیابت") || t.contains("فشار") || t.contains("کبد") || t.contains("کلسترول") ||
+            t.contains("نقرس") || t.contains("کلیه") || t.contains("باردار") || t.contains("شیرده")
+        if (specialized) return null
+        val settings = prefs.settingsFlow.first()
+        return SnackSuggester.reply(snap.remainingKcal, foodDao.pool(), settings.ramadanMode)
     }
 
     /** تحلیل عکس غذا — نسخه چندغذایی (ایده ۱): همه غذاهای یک سفره جدا شناسایی و ثبت می‌شوند */
