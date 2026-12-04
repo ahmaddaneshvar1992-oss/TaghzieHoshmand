@@ -292,11 +292,13 @@ object AiModelManager {
 
     /** سنجش سرعت اولیهٔ یک سرور با نمونهٔ کوچک (۲۵۶ کیلوبایت، سقف ۱۲ ثانیه) — میلی‌ثانیه یا null */
     private fun probeMs(base: String): Long? {
-        return try {
+        var result: Long? = null
+        try {
             var current = URL(base + MODEL_PATH)
             var hops = 0
             val t0 = System.currentTimeMillis()
-            while (true) {
+            var done = false
+            while (!done) {
                 val conn = (current.openConnection() as HttpURLConnection).apply {
                     connectTimeout = 12_000
                     readTimeout = 12_000
@@ -307,34 +309,41 @@ object AiModelManager {
                     connect()
                 }
                 val code = conn.responseCode
-                if (code in 300..399) {
-                    val loc = conn.getHeaderField("Location")
-                    conn.disconnect()
-                    if (loc.isNullOrBlank()) return null
-                    current = URL(current, loc)
-                    hops++
-                    if (hops > MAX_REDIRECTS) return null
-                    continue
-                }
-                if (code in 200..299) {
-                    val s = conn.inputStream
-                    val buf = ByteArray(32 * 1024)
-                    var got = 0
-                    while (got < 64 * 1024) {
-                        val r = s.read(buf)
-                        if (r < 0) break
-                        got += r
+                when {
+                    code in 300..399 -> {
+                        val loc = conn.getHeaderField("Location")
+                        conn.disconnect()
+                        if (loc.isNullOrBlank()) done = true
+                        else {
+                            current = URL(current, loc)
+                            hops++
+                            if (hops > MAX_REDIRECTS) done = true
+                        }
                     }
-                    s.close()
-                    conn.disconnect()
-                    return System.currentTimeMillis() - t0
+                    code in 200..299 -> {
+                        val s = conn.inputStream
+                        val buf = ByteArray(32 * 1024)
+                        var got = 0
+                        while (got < 64 * 1024) {
+                            val r = s.read(buf)
+                            if (r < 0) break
+                            got += r
+                        }
+                        s.close()
+                        conn.disconnect()
+                        result = System.currentTimeMillis() - t0
+                        done = true
+                    }
+                    else -> {
+                        conn.disconnect()
+                        done = true
+                    }
                 }
-                conn.disconnect()
-                return null
             }
         } catch (e: Exception) {
-            null
+            result = null
         }
+        return result
     }
 
     /**

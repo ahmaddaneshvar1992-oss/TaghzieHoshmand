@@ -122,7 +122,7 @@ class HomeWidgetProvider : AppWidgetProvider() {
         }
 
         /** رسم حلقهٔ پیشرفت — زمینهٔ کامل + کمان درصد با نوک گرد، شروع از بالای حلقه */
-        private fun ringBitmap(context: Context, progress: Double, color: Int): Bitmap {
+        private fun ringBitmap(context: Context, progress: Double, arcColor: Int): Bitmap {
             val d = context.resources.displayMetrics.density
             val size = (56 * d).toInt().coerceIn(48, 256)
             val stroke = 7 * d
@@ -138,7 +138,7 @@ class HomeWidgetProvider : AppWidgetProvider() {
             val prog = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 strokeWidth = stroke
-                color = color
+                color = arcColor
                 strokeCap = Paint.Cap.ROUND
             }
             canvas.drawArc(rect, 0f, 360f, false, track)

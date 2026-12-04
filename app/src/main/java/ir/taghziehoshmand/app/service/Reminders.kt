@@ -354,7 +354,7 @@ object SmartMealReminder {
      * یادگیری ساعت‌های وعده از تاریخچه — mealType → دقیقه از نیمه‌شب.
      * هر وعده فقط وقتی یاد گرفته می‌شود که دست‌کم ۴ ثبت در ۱۴ روز گذشته داشته باشد.
      */
-    fun learn(context: Context): Map<Int, Int> {
+    suspend fun learn(context: Context): Map<Int, Int> {
         val container = TaghzieApp.container(context)
         val today = DayUtil.today()
         val entries = runCatching {
@@ -373,7 +373,7 @@ object SmartMealReminder {
     }
 
     /** خلاصهٔ فارسی برای نمایش در تنظیمات — مثلا «صبحانه ≈ ۰۸:۲۵، ناهار ≈ ۱۳:۱۰، شام ≈ ۲۰:۰۰» */
-    fun summaryFa(context: Context): String {
+    suspend fun summaryFa(context: Context): String {
         val learned = learn(context)
         return MEALS.mapNotNull { type ->
             val learnedFlag = learned.containsKey(type)
@@ -384,7 +384,7 @@ object SmartMealReminder {
     }
 
     /** زمان‌بندی یک‌ضرب همهٔ وعده‌ها برای نزدیک‌ترین اجرا — پس از هر اجرا روز بعد دوباره زمان‌بندی می‌شود */
-    fun schedule(context: Context) {
+    suspend fun schedule(context: Context) {
         val alarm = context.getSystemService<AlarmManager>() ?: return
         val learned = learn(context)
         val now = LocalDateTime.now()
@@ -406,7 +406,7 @@ object SmartMealReminder {
     }
 
     /** بر اساس سوئیچ تنظیمات — فعال‌شدن آن جایگزین یادآور ثابت هر ۲ ساعت می‌شود */
-    fun apply(context: Context, enabled: Boolean) {
+    suspend fun apply(context: Context, enabled: Boolean) {
         if (enabled) schedule(context) else cancel(context)
     }
 }
