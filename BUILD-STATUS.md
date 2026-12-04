@@ -48,9 +48,10 @@ https://github.com/ahmaddaneshvar1992-oss/TaghzieHoshmand/releases/download/v1.6
 
 ---
 
-## ✅ اعتبارسنجی محلی بیلد نسخهٔ ۱.۶.۱
+## ✅ اعتبارسنجی محلی بیلد نسخهٔ ۱.۶.۱ (دو محیط مستقل)
 - `:app:compileDebugKotlin` → **موفق، بدون هیچ خطای کامپایل** (JDK 17 + Gradle 8.9 + SDK 35)
 - `:app:assembleDebug` → **موفق**؛ APK تولید شد: حدود ۱۰۲٫۸ مگابایت
+- **بیلد با حافظهٔ نهان کاملاً خالی (GRADLE_USER_HOME تازه + دانلود مجدد همهٔ وابستگی‌ها) → BUILD SUCCESSFUL** — یعنی کد در شرایط «رانر تازهٔ CI» هم سالم است؛ شکست‌های ران‌های ۴۱ تا ۴۳ مربوط به اختلال موقت خدمات Actions گیت‌هاب (خطای ۴۰۰ سرویس کش) بوده است، نه کد.
 - امضا: گواهی ثابت `CN=Taghzie Hooshmand, O=TaghzieHoshmand, L=Tehran, C=IR` — SHA-256 `f04104b6…` (همان کلید نسخه‌های پیشین)
 - `aapt dump badging`: `versionCode='13' versionName='1.6.1'` — `sdkVersion:'26'` (اندروید ۸ به بالا)
 - SHA-256 فایل APK: `ae55d47c9ccf6f25469355e1f8139b71e62d360a695b9cb461c3c8d3f68dac23`
