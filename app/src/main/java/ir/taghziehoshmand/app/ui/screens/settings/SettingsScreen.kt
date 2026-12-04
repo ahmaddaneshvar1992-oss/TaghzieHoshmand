@@ -587,7 +587,7 @@ fun SettingsScreen(nav: NavHostController) {
                 Column(Modifier.padding(14.dp)) {
                     Text("درباره «تغذیه هوشمند»", fontWeight = FontWeight.Bold, color = Navy)
                     Spacer(Modifier.height(6.dp))
-                    Text("نسخه ${Fa.num("1.6.0")} — کاملاً فارسی و آفلاین. داده‌ها فقط روی گوشی شما ذخیره می‌شوند. جدید در این نسخه: تحلیل هفته، سوالات آماده، گفت‌وگوی صوتی دوطرفه (پرسش با میکروفن + خواندن پاسخ با بلندگو)، گزارش PDF هفتگی برای پزشک و ثبت هوشمند وعده در حالت رمضان.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("نسخه ${Fa.num("1.6.1")} — کاملاً فارسی و آفلاین. داده‌ها فقط روی گوشی شما ذخیره می‌شوند. جدید در این نسخه: دانلود قابل‌ادامهٔ مدل هوشمند (اگر اینترنت قطع شود، از همان نقطه ادامه می‌یابد، نه از صفر)، دستیار صوتی همیشه‌شنو (گفت‌وگوی پیوسته با بلندگو)، هدف آبِ هوشمند بر اساس وزن، ورزش و فصل، و پیشنهاد میان‌وعده بر اساس کالری باقی‌ماندهٔ امروز.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
@@ -714,7 +714,7 @@ private fun AiModelCard() {
     Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(14.dp)) {
             Text(
-                "با دانلود این مدل (Qwen2.5-1.5B — مدل رسمی Google AI Edge)، پاسخ‌های چت‌بات در حالت آفلاین از هوش مصنوعی واقعی روی خود گوشی تولید می‌شود؛ هوشمندتر از پایگاه دانش داخلی، بدون اینترنت و بدون ارسال داده به هیچ سروری. دانلود کاملاً اختیاری است و اپ بدون آن هم کامل کار می‌کند.",
+                "با دانلود این مدل (Qwen2.5-1.5B — مدل رسمی Google AI Edge)، پاسخ‌های چت‌بات در حالت آفلاین از هوش مصنوعی واقعی روی خود گوشی تولید می‌شود؛ هوشمندتر از پایگاه دانش داخلی، بدون اینترنت و بدون ارسال داده به هیچ سروری. دانلود کاملاً اختیاری است و اپ بدون آن هم کامل کار می‌کند. اگر اینترنت وسط دانلود قطع شود، فایل نیمه‌کاره نگه داشته می‌شود و با «تلاش دوباره» دقیقاً از همان نقطه ادامه می‌یابد؛ هیچ‌گاه از صفر شروع نمی‌شود.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -752,7 +752,7 @@ private fun AiModelCard() {
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "دانلود در پس‌زمینه ادامه دارد؛ می‌توانید از برنامه خارج شوید.",
+                        "دانلود در پس‌زمینه ادامه دارد؛ می‌توانید از برنامه خارج شوید. با قطع اینترنت، خودکار از همان نقطه ادامه می‌دهیم.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
