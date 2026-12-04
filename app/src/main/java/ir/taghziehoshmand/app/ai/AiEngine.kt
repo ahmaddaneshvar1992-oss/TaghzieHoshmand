@@ -15,7 +15,7 @@ import ir.taghziehoshmand.app.data.db.WeightDao
 import ir.taghziehoshmand.app.data.model.ChatMsg
 import ir.taghziehoshmand.app.data.model.Food
 import ir.taghziehoshmand.app.data.model.FoodSource
-import ir.tagziehoshmand_placeholder.MealEntry
+import ir.taghziehoshmand.app.data.model.MealEntry
 import ir.taghziehoshmand.app.data.model.MealType
 import ir.taghziehoshmand.app.data.prefs.UserPrefs
 import kotlinx.coroutines.CoroutineScope
