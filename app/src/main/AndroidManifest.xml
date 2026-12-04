@@ -94,6 +94,9 @@
         <!-- یادآور دوره‌ای هر ۲ ساعت (نسخه ۱.۵.۱) -->
         <receiver android:name=".service.PeriodicReminderReceiver" android:exported="false" />
 
+        <!-- یادآور هوشمند وعده‌ها — یادگیری از ساعت‌های واقعی غذاخوردن (نسخهٔ ۱.۷) -->
+        <receiver android:name=".service.SmartMealReminderReceiver" android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="ir.taghziehoshmand.app.fileprovider"

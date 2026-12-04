@@ -231,9 +231,14 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
+                val s = container.prefs.settingsFlow.first()
                 container.reminders.rescheduleAll()
-                // یادآور دوره‌ای هر ۲ ساعت هم بعد از بوت دوباره زمان‌بندی شود
-                if (container.prefs.settingsFlow.first().periodicReminder) {
+                if (s.smartMealReminder) {
+                    // یادآور هوشمند جایگزین دوره‌ای ثابت می‌شود (نسخهٔ ۱.۷)
+                    PeriodicReminder.cancel(context)
+                    SmartMealReminder.schedule(context)
+                } else if (s.periodicReminder) {
+                    // یادآور دوره‌ای هر ۲ ساعت هم بعد از بوت دوباره زمان‌بندی شود
                     PeriodicReminder.schedule(context)
                 }
             } finally {
@@ -313,5 +318,153 @@ object PeriodicReminder {
     /** بر اساس سوئیچ تنظیمات، فعال یا غیرفعال می‌کند */
     fun apply(context: Context, enabled: Boolean) {
         if (enabled) schedule(context) else cancel(context)
+    }
+}
+
+/**
+ * یادآور هوشمند وعده‌ها (نسخهٔ ۱.۷):
+ * به‌جای فاصلهٔ ثابت هر ۲ ساعت، ساعت‌های معمول صبحانه/ناهار/شام کاربر از تاریخچهٔ
+ * ۱۴ روز گذشته یاد گرفته می‌شود (میانگین زمان واقعی ثبت هر وعده) و دقیقاً همان
+ * ساعت‌ها نوتیفیکیشن می‌آید. اگر همان وعده امروز قبلاً ثبت شده باشد، با ادب حذف
+ * می‌شود؛ دادهٔ ناکافی → ساعت‌های پیش‌فرض منطقی. پس از هر اجرا، روز بعد زمان‌بندی می‌شود.
+ */
+object SmartMealReminder {
+
+    private const val BASE_CODE = 883001
+    private const val LOOKBACK_DAYS = 14L
+    private const val MIN_OCCURRENCES = 4
+
+    /** وعده‌های اصلی که یادآور دارند: صبحانه، ناهار، شام */
+    val MEALS = listOf(0, 1, 2)
+
+    private val NAMES = mapOf(0 to "صبحانه", 1 to "ناهار", 2 to "شام")
+
+    /** ساعت پیش‌فرض (دقیقه از نیمه‌شب) وقتی دادهٔ کافی برای یادگیری نیست */
+    val DEFAULT_MINUTES = mapOf(0 to 8 * 60 + 30, 1 to 13 * 60, 2 to 20 * 60 + 15)
+
+    private fun pendingIntent(context: Context, mealType: Int): PendingIntent {
+        val i = Intent(context, SmartMealReminderReceiver::class.java).putExtra("meal_type", mealType)
+        return PendingIntent.getBroadcast(
+            context, BASE_CODE + mealType, i,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    /**
+     * یادگیری ساعت‌های وعده از تاریخچه — mealType → دقیقه از نیمه‌شب.
+     * هر وعده فقط وقتی یاد گرفته می‌شود که دست‌کم ۴ ثبت در ۱۴ روز گذشته داشته باشد.
+     */
+    fun learn(context: Context): Map<Int, Int> {
+        val container = TaghzieApp.container(context)
+        val today = DayUtil.today()
+        val entries = runCatching {
+            container.mealDao.between(today - LOOKBACK_DAYS + 1, today)
+        }.getOrDefault(emptyList())
+        val out = mutableMapOf<Int, Int>()
+        for (type in MEALS) {
+            val minutes = entries.filter { it.mealType == type }.map { e ->
+                val lt = java.time.Instant.ofEpochMilli(e.createdAt)
+                    .atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+                lt.hour * 60 + lt.minute
+            }
+            if (minutes.size >= MIN_OCCURRENCES) out[type] = minutes.sum() / minutes.size
+        }
+        return out
+    }
+
+    /** خلاصهٔ فارسی برای نمایش در تنظیمات — مثلا «صبحانه ≈ ۰۸:۲۵، ناهار ≈ ۱۳:۱۰، شام ≈ ۲۰:۰۰» */
+    fun summaryFa(context: Context): String {
+        val learned = learn(context)
+        return MEALS.mapNotNull { type ->
+            val learnedFlag = learned.containsKey(type)
+            val m = learned[type] ?: DEFAULT_MINUTES[type] ?: return@mapNotNull null
+            val lbl = String.format(java.util.Locale.US, "%02d:%02d", m / 60, m % 60)
+            "${NAMES[type]} ≈ ${Fa.num(lbl)}${if (learnedFlag) "" else " (پیش‌فرض)"}"
+        }.joinToString("، ")
+    }
+
+    /** زمان‌بندی یک‌ضرب همهٔ وعده‌ها برای نزدیک‌ترین اجرا — پس از هر اجرا روز بعد دوباره زمان‌بندی می‌شود */
+    fun schedule(context: Context) {
+        val alarm = context.getSystemService<AlarmManager>() ?: return
+        val learned = learn(context)
+        val now = LocalDateTime.now()
+        for (type in MEALS) {
+            val minutes = learned[type] ?: DEFAULT_MINUTES[type] ?: continue
+            var trigger = now.toLocalDate().atTime(minutes / 60, minutes % 60)
+            if (!trigger.isAfter(now)) trigger = trigger.plusDays(1)
+            val millis = trigger.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val pi = pendingIntent(context, type)
+            val canExact = if (Build.VERSION.SDK_INT >= 31) alarm.canScheduleExactAlarms() else true
+            if (canExact) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, pi)
+            else alarm.set(AlarmManager.RTC_WAKEUP, millis, pi)
+        }
+    }
+
+    fun cancel(context: Context) {
+        val alarm = context.getSystemService<AlarmManager>() ?: return
+        for (type in MEALS) alarm.cancel(pendingIntent(context, type))
+    }
+
+    /** بر اساس سوئیچ تنظیمات — فعال‌شدن آن جایگزین یادآور ثابت هر ۲ ساعت می‌شود */
+    fun apply(context: Context, enabled: Boolean) {
+        if (enabled) schedule(context) else cancel(context)
+    }
+}
+
+/** اجرای یادآور هوشمند وعده — اگر همان وعده ثبت نشده باشد نوتیفیکیشن می‌آید و روز بعد زمان‌بندی می‌شود */
+class SmartMealReminderReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val container = TaghzieApp.container(context)
+        val type = intent.getIntExtra("meal_type", -1)
+        val pending = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val hour = LocalTime.now().hour
+                if (type in SmartMealReminder.MEALS && hour in 7..22) {
+                    val today = DayUtil.today()
+                    val logged = runCatching {
+                        container.mealDao.between(today, today).any { it.mealType == type }
+                    }.getOrDefault(false)
+                    if (!logged) notifyMeal(context, type)
+                }
+                // زمان‌بندی اجرای بعدی (روز بعد) — با یادگیری تازه از آخرین ثبت‌ها
+                runCatching { SmartMealReminder.schedule(context) }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    private fun notifyMeal(context: Context, type: Int) {
+        val (title, body) = when (type) {
+            0 -> "وقت صبحانه ☀️" to "طبق ساعت‌های معمول شما، الان وقت صبحانه است؛ یک وعدهٔ متعادل با پروتئین ثبت کنید 🍳"
+            1 -> "وقت ناهار 🍽" to "ساعت معمول ناهار شماست؛ وعدهٔ امروز را ثبت کنید تا بودجهٔ کالری دقیق بماند"
+            else -> "وقت شام 🌙" to "طبق عادت شما، الان وقت شام است؛ شام سبک و زودتر به خواب بهتر کمک می‌کند"
+        }
+        val notifId = 883100 + type
+        val tapPi = PendingIntent.getActivity(
+            context,
+            notifId,
+            Intent(context, MainActivity::class.java).apply {
+                putExtra("nav_target", "food")
+                putExtra("nav_seq", System.currentTimeMillis())
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notif = NotificationCompat.Builder(context, TaghzieApp.CHANNEL_REMINDERS)
+            .setSmallIcon(R.drawable.ic_logo)
+            .setContentTitle("یادآور هوشمند — $title")
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(tapPi)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        try {
+            context.getSystemService<NotificationManager>()?.notify(notifId, notif)
+        } catch (_: SecurityException) {
+        }
     }
 }

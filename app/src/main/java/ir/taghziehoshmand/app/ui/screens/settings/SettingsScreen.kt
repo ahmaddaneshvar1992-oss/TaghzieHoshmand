@@ -326,6 +326,50 @@ fun SettingsScreen(nav: NavHostController) {
 
             Spacer(Modifier.height(16.dp))
 
+            // یادآور هوشمند وعده — یادگیری از ساعت‌های واقعی غذاخوردن (نسخهٔ ۱.۷)
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("یادآور هوشمند وعده ⏰", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                "به‌جای فاصلهٔ ثابت، ساعت‌های معمول صبحانه/ناهار/شام شما از ۱۴ روز گذشته یاد گرفته می‌شود و دقیقاً همان ساعت‌ها نوتیفیکیشن می‌آید؛ اگر همان وعده را ثبت کرده باشید، ارسال نمی‌شود. فعال‌شدن آن جایگزین یادآور ثابت هر ۲ ساعت می‌شود",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            var smartSummary by remember { mutableStateOf<String?>(null) }
+                            LaunchedEffect(settings.smartMealReminder) {
+                                smartSummary = runCatching {
+                                    ir.taghziehoshmand.app.service.SmartMealReminder.summaryFa(context)
+                                }.getOrNull()
+                            }
+                            smartSummary?.let {
+                                Spacer(Modifier.height(4.dp))
+                                Text("ساعت‌های فعلی: $it", style = MaterialTheme.typography.bodySmall, color = Teal)
+                            }
+                        }
+                        Switch(
+                            checked = settings.smartMealReminder,
+                            onCheckedChange = { on ->
+                                scope.launch {
+                                    container.prefs.saveSettings(settings.copy(smartMealReminder = on))
+                                    if (on) {
+                                        ir.taghziehoshmand.app.service.PeriodicReminder.cancel(context)
+                                        ir.taghziehoshmand.app.service.SmartMealReminder.schedule(context)
+                                    } else {
+                                        ir.taghziehoshmand.app.service.SmartMealReminder.cancel(context)
+                                    }
+                                    toast = if (on) "یادآور هوشمند وعده فعال شد ✅" else "یادآور هوشمند خاموش شد"
+                                }
+                            },
+                            colors = SwitchDefaults.colors(checkedTrackColor = Teal)
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
             // هوش مصنوعی — سوئیچ خودکار آنلاین/آفلاین
             SectionTitle("هوش مصنوعی (آنلاین + آفلاین)")
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -587,7 +631,7 @@ fun SettingsScreen(nav: NavHostController) {
                 Column(Modifier.padding(14.dp)) {
                     Text("درباره «تغذیه هوشمند»", fontWeight = FontWeight.Bold, color = Navy)
                     Spacer(Modifier.height(6.dp))
-                    Text("نسخه ${Fa.num("1.6.2")} — کاملاً فارسی و آفلاین. داده‌ها فقط روی گوشی شما ذخیره می‌شوند. جدید در این نسخه: ساده‌سازی گفت‌وگوی صوتی (حذف «دستیار همیشه‌شنو»؛ پرسش صوتی با دکمهٔ میکروفن مثل قبل کار می‌کند). قابلیت‌های نسخهٔ قبل: دانلود قابل‌ادامهٔ مدل هوشمند (اگر اینترنت قطع شود، از همان نقطه ادامه می‌یابد، نه از صفر)، هدف آبِ هوشمند بر اساس وزن، ورزش و فصل، و پیشنهاد میان‌وعده بر اساس کالری باقی‌ماندهٔ امروز.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("نسخه ${Fa.num("1.7.0")} — کاملاً فارسی و آفلاین. داده‌ها فقط روی گوشی شما ذخیره می‌شوند. جدید در این نسخه: دانلود مدل هوشمند با انتخاب خودکار سریع‌ترین سرور و ادامهٔ بی‌وقفه روی سرور جایگزین در قطعی، نصب سبک‌تر با فایل مخصوص معماری گوشی (arm64 تقریباً نصف)، یادآور هوشمند وعده بر اساس ساعت‌های واقعی غذاخوردن شما، و ویجت جدید صفحهٔ اصلی با حلقهٔ پیشرفت آب، بودجهٔ کالری باقی‌مانده و ثبت سریع بدون باز شدن اپ. قابلیت‌های نسخهٔ قبل: دانلود قابل‌ادامهٔ مدل، هدف آبِ هوشمند و پیشنهاد میان‌وعدهٔ هوشمند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 

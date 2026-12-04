@@ -26,12 +26,23 @@ android {
         applicationId = "ir.taghziehoshmand.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.6.2"
+        versionCode = 15
+        versionName = "1.7.0"
         resourceConfigurations += listOf("fa")
         vectorDrawables { useSupportLibrary = true }
         // کتابخانهٔ اجرای مدل هوشمند فقط برای CPUهای واقعی موبایل (کنترل حجم APK) — نسخهٔ ۱.۵.۳
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
+    }
+
+    // جداسازی ABI (نسخهٔ ۱.۷): به‌جای یک APK کامل، هر گوشی فقط کتابخانه‌های معماری خودش را
+    // می‌گیرد — arm64-v8a تقریباً نصف حجم؛ فایل universal هم برای سازگاری کامل تولید می‌شود.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a")
+            isUniversalApk = true
+        }
     }
 
     signingConfigs {

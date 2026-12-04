@@ -107,6 +107,9 @@ fun RootNav(pendingTarget: String? = null, pendingSeq: Long = 0L) {
         if (currentRoute == Routes.HOME && pendingTarget == "water") {
             nav.navigate("water") { launchSingleTop = true }
         }
+        if (currentRoute == Routes.HOME && pendingTarget == "food") {
+            nav.navigate(Routes.FOOD) { launchSingleTop = true }
+        }
     }
 
     NavHost(navController = nav, startDestination = startRoute!!) {

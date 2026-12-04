@@ -7,6 +7,10 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.widget.RemoteViews
 import androidx.core.content.getSystemService
 import ir.taghziehoshmand.app.MainActivity
@@ -14,16 +18,21 @@ import ir.taghziehoshmand.app.R
 import ir.taghziehoshmand.app.TaghzieApp
 import ir.taghziehoshmand.app.core.DayUtil
 import ir.taghziehoshmand.app.core.Fa
+import ir.taghziehoshmand.app.core.SmartWaterGoal
 import ir.taghziehoshmand.app.data.model.WaterLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 /**
- * ویجت صفحه اصلی (نسخه ۱.۵): کالری و آب امروز + ثبت یک‌ضربه‌ای لیوان آب
- * بدون باز کردن اپ. به‌روزرسانی: باز شدن اپ، ثبت آب، و هر ۳۰ دقیقه توسط سیستم.
+ * ویجت صفحه اصلی — نسخهٔ ۱.۷:
+ * حلقهٔ پیشرفت آب (با هدف آبِ هوشمند) + حلقهٔ کالری + «بودجهٔ کالری باقی‌ماندهٔ امروز»
+ * + دو دکمهٔ ثبت سریع: ＋ یک لیوان آب بدون باز کردن اپ، و 🍽 ثبت غذا (مستقیم صفحهٔ ثبت).
+ * حلقه‌ها به‌صورت Bitmap رسم می‌شوند تا روی همهٔ لانچرها دقیق و یکنواخت باشند.
+ * به‌روزرسانی: باز شدن اپ، ثبت آب، و هر ۳۰ دقیقه توسط سیستم.
  */
 class HomeWidgetProvider : AppWidgetProvider() {
 
@@ -40,46 +49,102 @@ class HomeWidgetProvider : AppWidgetProvider() {
 
     companion object {
 
+        private const val RING_TRACK_COLOR = 0x33FFFFFF
+        private const val RING_WATER_COLOR = 0xFF00B4D8.toInt() // فیروزه‌ای سازمانی
+        private const val RING_KCAL_COLOR = 0xFF10B981.toInt()  // سبز
+
         /** رندر یک نمونه ویجت با داده امروز */
         suspend fun render(context: Context, manager: AppWidgetManager, appWidgetId: Int) {
             val container = TaghzieApp.container(context)
             val today = DayUtil.today()
+
             val kcal = runCatching { container.mealDao.kcalSum(today).first() }.getOrDefault(0.0)
-            val target = runCatching {
-                container.prefs.profileFlow.first()?.targets()?.targetKcal ?: 2000.0
-            }.getOrDefault(2000.0)
+            val profile = runCatching { container.prefs.profileFlow.first() }.getOrNull()
+            val target = runCatching { profile?.targets()?.targetKcal ?: 2000.0 }.getOrDefault(2000.0)
             val water = runCatching { container.waterDao.totalMl(today).first() }.getOrDefault(0)
+            val burnedKcal = runCatching { container.exerciseDao.kcalSum(today).first() }.getOrDefault(0.0)
+            val weightKg = runCatching {
+                container.weightDao.latest()?.weightKg ?: profile?.weightKg ?: 0.0
+            }.getOrDefault(0.0)
+            // هدف آبِ هوشمند (نسخهٔ ۱.۶.۱) — همان فرمول صفحهٔ آب: وزن + ورزش امروز + گرمای فصل
             val waterGoal = runCatching {
-                container.prefs.profileFlow.first()?.waterGoalMl ?: 2500
+                SmartWaterGoal.compute(
+                    baseMl = profile?.waterGoalMl ?: 0,
+                    weightKg = weightKg,
+                    exerciseKcal = burnedKcal,
+                    month = LocalDate.now().monthValue
+                ).totalMl
             }.getOrDefault(2500)
 
+            // بودجهٔ کالری باقی‌مانده — مثبت: مانده؛ صفر/منفی: هدف امروز کامل شد
+            val remaining = target - kcal
+            val kcalPct = ((kcal / target.coerceAtLeast(1.0)) * 100).toInt().coerceIn(0, 100)
+            val waterPct = ((water.toDouble() / waterGoal.coerceAtLeast(1)) * 100).toInt().coerceIn(0, 100)
+            val budgetFa = if (remaining > 1.0)
+                "بودجهٔ کالری: ${Fa.kcal(remaining)} باقی‌مانده"
+            else
+                "بودجهٔ کالری امروز کامل شد ✅"
+
             val views = RemoteViews(context.packageName, R.layout.widget_home).apply {
-                setTextViewText(R.id.widget_kcal, "${Fa.kcal(kcal)} / ${Fa.kcal(target)} کیلوکالری")
-                setProgressBar(
-                    R.id.widget_kcal_bar, 100,
-                    ((kcal / target.coerceAtLeast(1.0)) * 100).toInt().coerceIn(0, 100), false
-                )
-                setTextViewText(R.id.widget_water, "${Fa.num(water)} / ${Fa.num(waterGoal)} میلی‌لیتر آب")
-                setProgressBar(
-                    R.id.widget_water_bar, 100,
-                    ((water.toDouble() / waterGoal.coerceAtLeast(1)) * 100).toInt().coerceIn(0, 100), false
-                )
-                // دکمه ثبت آب — یک لیوان ۲۵۰ میلی‌لیتری بدون باز کردن اپ
-                val addIntent = Intent(context, WidgetWaterReceiver::class.java)
+                // حلقه‌های پیشرفت — رسم Bitmap با کمان درصد از بالای حلقه
+                setImageViewBitmap(R.id.widget_water_ring, ringBitmap(context, waterPct / 100.0, RING_WATER_COLOR))
+                setImageViewBitmap(R.id.widget_kcal_ring, ringBitmap(context, kcalPct / 100.0, RING_KCAL_COLOR))
+                setTextViewText(R.id.widget_water_ring_text, "${Fa.num(waterPct)}٪")
+                setTextViewText(R.id.widget_kcal_ring_text, "${Fa.num(kcalPct)}٪")
+                setTextViewText(R.id.widget_title, "تغذیه هوشمند")
+                setTextViewText(R.id.widget_water, "آب: ${Fa.num(water)} از ${Fa.num(waterGoal)} میلی‌لیتر")
+                setTextViewText(R.id.widget_kcal, budgetFa)
+                // دکمهٔ ثبت سریع آب — یک لیوان ۲۵۰ میلی‌لیتری بدون باز کردن اپ
                 val addPi = PendingIntent.getBroadcast(
-                    context, 777001, addIntent,
+                    context, 777001, Intent(context, WidgetWaterReceiver::class.java),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 setOnClickPendingIntent(R.id.widget_water_add, addPi)
+                // دکمهٔ ثبت غذا → باز شدن اپ مستقیم روی صفحهٔ ثبت غذا
+                val foodPi = PendingIntent.getActivity(
+                    context, 777003,
+                    Intent(context, MainActivity::class.java).apply {
+                        putExtra("nav_target", "food")
+                        putExtra("nav_seq", System.currentTimeMillis())
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                setOnClickPendingIntent(R.id.widget_food_add, foodPi)
                 // کلیک روی بدنه ویجت → باز شدن اپ
-                val appIntent = Intent(context, MainActivity::class.java)
                 val appPi = PendingIntent.getActivity(
-                    context, 777002, appIntent,
+                    context, 777002, Intent(context, MainActivity::class.java),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 setOnClickPendingIntent(R.id.widget_root, appPi)
             }
             runCatching { manager.updateAppWidget(appWidgetId, views) }
+        }
+
+        /** رسم حلقهٔ پیشرفت — زمینهٔ کامل + کمان درصد با نوک گرد، شروع از بالای حلقه */
+        private fun ringBitmap(context: Context, progress: Double, color: Int): Bitmap {
+            val d = context.resources.displayMetrics.density
+            val size = (56 * d).toInt().coerceIn(48, 256)
+            val stroke = 7 * d
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val rect = RectF(stroke, stroke, size - stroke, size - stroke)
+            val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = stroke
+                color = RING_TRACK_COLOR
+                strokeCap = Paint.Cap.ROUND
+            }
+            val prog = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = stroke
+                color = color
+                strokeCap = Paint.Cap.ROUND
+            }
+            canvas.drawArc(rect, 0f, 360f, false, track)
+            val sweep = (360.0 * progress.coerceIn(0.0, 1.0)).toFloat()
+            if (sweep >= 2f) canvas.drawArc(rect, -90f, sweep, false, prog)
+            return bmp
         }
 
         /** به‌روزرسانی همه نمونه‌های ویجت روی صفحه اصلی — از داخل اپ صدا زده می‌شود */

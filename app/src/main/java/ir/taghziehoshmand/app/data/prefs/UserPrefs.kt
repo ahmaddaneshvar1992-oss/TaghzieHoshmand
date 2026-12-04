@@ -109,7 +109,9 @@ data class Settings(
     /** ورود با اثر انگشت به‌جای رمز — فقط وقتی رمز وجود دارد و دستگاه بیومتریک دارد (نسخه ۱.۵.۱) */
     val biometricUnlock: Boolean = false,
     /** یادآور دوره‌ای نوتیفیکیشن هر ۲ ساعت برای ثبت غذا و آب (نسخه ۱.۵.۱) */
-    val periodicReminder: Boolean = false
+    val periodicReminder: Boolean = false,
+    /** یادآور هوشمند وعده — ساعت‌های واقعی غذاخوردن کاربر یاد گرفته می‌شود (نسخه ۱.۷) */
+    val smartMealReminder: Boolean = false
 ) {
     /** برچسب زمان سحر مثل ۰۴:۳۰ */
     fun suhoorLabel(): String = minuteLabel(suhoorMinute)

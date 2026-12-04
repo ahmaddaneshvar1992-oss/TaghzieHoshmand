@@ -65,11 +65,16 @@ class TaghzieApp : Application() {
         container.appScope.launch {
             runCatching { ir.taghziehoshmand.app.service.HomeWidgetProvider.updateAll(this@TaghzieApp) }
         }
-        // یادآور دوره‌ای هر ۲ ساعت — اگر فعال باشد پس از باز شدن اپ دوباره تضمین می‌شود
+        // یادآورها پس از باز شدن اپ تضمین می‌شوند — هوشمند اگر فعال باشد جایگزین دوره‌ای ثابت (نسخهٔ ۱.۷)
         container.appScope.launch {
             runCatching {
                 val s = container.prefs.settingsFlow.first()
-                if (s.periodicReminder) ir.taghziehoshmand.app.service.PeriodicReminder.schedule(this@TaghzieApp)
+                if (s.smartMealReminder) {
+                    ir.taghziehoshmand.app.service.PeriodicReminder.cancel(this@TaghzieApp)
+                    ir.taghziehoshmand.app.service.SmartMealReminder.schedule(this@TaghzieApp)
+                } else if (s.periodicReminder) {
+                    ir.taghziehoshmand.app.service.PeriodicReminder.schedule(this@TaghzieApp)
+                }
             }
         }
     }

@@ -38,6 +38,21 @@ import kotlinx.coroutines.launch
  */
 object AiModelManager {
 
+    /** مسیر مدل روی سرور — همهٔ سرورها (اصلی و آینه) همین مسیر را ارائه می‌دهند */
+    private const val MODEL_PATH =
+        "/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.task"
+
+    /**
+     * سرورهای دانلود (نسخهٔ ۱.۷) — پیش از شروع، هر سرور با یک نمونهٔ کوچک سنجیده
+     * می‌شود و سریع‌ترین خودکار انتخاب می‌گردد. اگر یکی وسط کار خطا بدهد، دانلود
+     * با همان فایل نیمه‌کاره و همان Range بی‌وقفه روی سرور بعدی ادامه می‌یابد.
+     */
+    val DOWNLOAD_SERVERS = listOf(
+        "https://hf-mirror.com" to "آینهٔ hf-mirror",
+        "https://huggingface.co" to "سرور اصلی Hugging Face"
+    )
+
+    /** سازگاری با مراجع قدیمی — URL سرور اصلی */
     const val MODEL_URL =
         "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.task"
     const val MODEL_FILE_NAME = "qwen2.5-1.5b-instruct.task"
@@ -90,6 +105,11 @@ object AiModelManager {
     // ===== وضعیت زندهٔ دانلود (منبع حقیقت در حین اجرا) =====
     @Volatile private var live: Progress? = null
     @Volatile private var allowMeteredNow = false
+    // سرور انتخابی نشست جاری — سریع‌ترین پروب‌شده؛ در خطا به سرور بعدی می‌رود
+    @Volatile private var preferredServer = 0
+    @Volatile private var serverProbed = false
+    @Volatile var activeServerFa: String? = null
+        private set
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var job: Job? = null
 
@@ -166,7 +186,7 @@ object AiModelManager {
                     delay(4000)
                     continue
                 }
-                downloadOnce(context)
+                downloadOnceMulti(context)
                 return // دانلود کامل و فایل نهایی آماده شد
             } catch (e: Exception) {
                 if (!coroutineContext.isActive) return // لغو شده (حذف مدل) — بی‌صدا
@@ -200,21 +220,21 @@ object AiModelManager {
      *  - پاسخ ۲۰۰ یعنی سرور Range را پشتیبانی نکرده — از نو (فقط این حالت از صفر است)
      *  - پاسخ ۴۱۶ یعنی فایل نیمه‌کاره خراب یا کامل است — اگر کامل نبود پاک و از نو
      */
-    private fun downloadOnce(context: Context) {
+    private fun downloadOnce(context: Context, base: String) {
         val part = partFile(context)
         // حالت نادر: دانلود کامل شده اما بین نوشتن و تغییر نام، اپ بسته شده — بدون دانلود دوباره آماده می‌شود
         if (part.exists() && part.length() >= MIN_VALID_MODEL_BYTES) {
             finish(context, part)
             return
         }
-        var current = URL(MODEL_URL)
+        var current = URL(base + MODEL_PATH)
         var hops = 0
         while (true) {
             val conn = (current.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000
                 readTimeout = 45_000
                 instanceFollowRedirects = false
-                setRequestProperty("User-Agent", "TaghzieHoshmand/1.6")
+                setRequestProperty("User-Agent", "TaghzieHoshmand/1.7")
                 setRequestProperty("Accept", "application/octet-stream")
                 val already = if (part.exists()) part.length() else 0L
                 if (already > 0) setRequestProperty("Range", "bytes=$already-")
@@ -262,6 +282,101 @@ object AiModelManager {
                 }
             }
         }
+    }
+
+    /** ترتیب تلاش سرورها — سریع‌ترینِ پروب‌شده اول، بقیه پشت آن */
+    private fun serverOrder(): List<Int> {
+        val all = DOWNLOAD_SERVERS.indices.toList()
+        return listOf(preferredServer) + all.filter { it != preferredServer }
+    }
+
+    /** سنجش سرعت اولیهٔ یک سرور با نمونهٔ کوچک (۲۵۶ کیلوبایت، سقف ۱۲ ثانیه) — میلی‌ثانیه یا null */
+    private fun probeMs(base: String): Long? {
+        return try {
+            var current = URL(base + MODEL_PATH)
+            var hops = 0
+            val t0 = System.currentTimeMillis()
+            while (true) {
+                val conn = (current.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 12_000
+                    readTimeout = 12_000
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", "TaghzieHoshmand/1.7")
+                    setRequestProperty("Accept", "application/octet-stream")
+                    setRequestProperty("Range", "bytes=0-262143")
+                    connect()
+                }
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val loc = conn.getHeaderField("Location")
+                    conn.disconnect()
+                    if (loc.isNullOrBlank()) return null
+                    current = URL(current, loc)
+                    hops++
+                    if (hops > MAX_REDIRECTS) return null
+                    continue
+                }
+                if (code in 200..299) {
+                    val s = conn.inputStream
+                    val buf = ByteArray(32 * 1024)
+                    var got = 0
+                    while (got < 64 * 1024) {
+                        val r = s.read(buf)
+                        if (r < 0) break
+                        got += r
+                    }
+                    s.close()
+                    conn.disconnect()
+                    return System.currentTimeMillis() - t0
+                }
+                conn.disconnect()
+                return null
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * دانلود یک مرحله با چرخش هوشمند سرور (نسخهٔ ۱.۷):
+     * در نخستین تلاشِ هر نشست، سرعت همهٔ سرورها سنجیده و سریع‌ترین انتخاب می‌شود؛
+     * اگر سرور جاری وسط کار شکست بخورد، دانلود با همان فایل نیمه‌کاره روی سرور بعدی ادامه می‌یابد.
+     */
+    private fun downloadOnceMulti(context: Context) {
+        if (!serverProbed) {
+            live = Progress(State.DOWNLOADING, currentBytes(context), MODEL_SIZE_BYTES, "سنجش سریع‌ترین سرور دانلود…")
+            var bestIdx = -1
+            var bestMs = Long.MAX_VALUE
+            DOWNLOAD_SERVERS.forEachIndexed { idx, pair ->
+                val ms = probeMs(pair.first)
+                if (ms != null && ms < bestMs) { bestMs = ms; bestIdx = idx }
+            }
+            if (bestIdx >= 0) preferredServer = bestIdx
+            serverProbed = true
+            val label = DOWNLOAD_SERVERS.getOrNull(preferredServer)?.second
+            activeServerFa = label
+            live = Progress(
+                State.DOWNLOADING, currentBytes(context), MODEL_SIZE_BYTES,
+                if (label != null) "سرور «$label» انتخاب شد (سریع‌ترین) — دانلود…" else null
+            )
+        }
+        var lastErr: IOException? = null
+        for (idx in serverOrder()) {
+            val (base, label) = DOWNLOAD_SERVERS[idx]
+            try {
+                activeServerFa = label
+                downloadOnce(context, base)
+                preferredServer = idx
+                return
+            } catch (e: IOException) {
+                lastErr = e
+                live = Progress(
+                    State.DOWNLOADING, currentBytes(context), MODEL_SIZE_BYTES,
+                    "سرور «$label» پاسخ نداد؛ ادامهٔ همان دانلود روی سرور بعدی…"
+                )
+            }
+        }
+        throw lastErr ?: IOException("هیچ‌یک از سرورهای دانلود در دسترس نبودند")
     }
 
     /** «bytes 12345-67890/1598556720» → 1598556720 */

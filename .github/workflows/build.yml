@@ -36,13 +36,28 @@ jobs:
       - name: Resolve version
         run: echo "VER=$(grep -oP 'versionName = \"\K[^\"]+' app/build.gradle.kts)" >> $GITHUB_ENV
 
-      - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk TaghzieHoshmand-v${{ env.VER }}.apk
+      # جداسازی ABI (نسخهٔ ۱.۷): سه فایل — arm64-v8a (سبک‌تر، گوشی‌های امروزی)، armeabi-v7a و universal
+      - name: Rename APKs (per-ABI + universal)
+        run: |
+          mkdir -p dist
+          for f in app/build/outputs/apk/debug/*.apk; do
+            base=$(basename "$f" .apk)
+            abi=${base#app-}; abi=${abi%-debug}
+            cp "$f" "dist/TaghzieHoshmand-v${VER}-${abi}.apk"
+          done
+          ls -la dist
 
-      - name: Publish APK to GitHub Release
+      - name: Publish APKs to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VER }}
           name: نسخه ${{ env.VER }} — تغذیه هوشمند
-          files: TaghzieHoshmand-v${{ env.VER }}.apk
+          body: |
+            **کدام فایل را نصب کنم؟**
+            - گوشی‌های معمولی امروزی (اندروید ۶۴بیتی): فایل **arm64-v8a** — حجم تقریباً نصفِ قبلی
+            - گوشی قدیمی ۳۲بیتی: فایل **armeabi-v7a**
+            - مطمئن نیستید؟ فایل **universal** (سازگار با همهٔ گوشی‌ها، حجم کامل)
+
+            همهٔ فایل‌ها با همان کلید ثابت taghzie امضا شده‌اند — نصب مستقیم روی نسخهٔ قبلی بدون حذف.
+          files: dist/TaghzieHoshmand-v*.apk
           overwrite_files: true
