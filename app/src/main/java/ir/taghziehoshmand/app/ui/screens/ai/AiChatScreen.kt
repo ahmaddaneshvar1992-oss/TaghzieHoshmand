@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Headset
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -81,10 +80,11 @@ import kotlinx.coroutines.withContext
  * - گفت‌وگوی صوتی دوطرفه: پرسش با میکروفن (Vosk آفلاین یا تشخیص سیستم) + خواندن فارسی پاسخ با بلندگو (FaTts)
  * - تحلیل هفته: یک‌ضرب از چیپ «📊 تحلیل هفته» با مدل روی دستگاه/ابری/فال‌بک قاعده‌محور
  *
- * جدید در نسخهٔ ۱.۶.۱ — «دستیار صوتی همیشه‌شنو»:
- * - دکمهٔ 🎧 گفت‌وگوی پیوسته: پس از هر پاسخ، بلندگو جواب را می‌خواند و بدون هیچ لمسی
- *   دوباره میکروفن باز می‌شود تا کاربر پیوسته سوال بپرسد و جواب بشنود (حلقهٔ خودکار).
+ * جدید در نسخهٔ ۱.۶.۱:
  * - چیپ «🍎 میان‌وعده چی بخورم؟» → کالری باقی‌ماندهٔ امروز + ۵ گزینهٔ واقعی از پایگاه داده.
+ *
+ * نسخهٔ ۱.۶.۲: «دستیار صوتی همیشه‌شنو» حذف شد — گفت‌وگوی صوتی با دکمهٔ میکروفن
+ * (هر بار یک پرسش، پاسخ با بلندگو) به همان شکل نسخهٔ ۱.۶ کار می‌کند.
  */
 @Composable
 fun AiChatScreen(nav: NavHostController) {
@@ -107,8 +107,6 @@ fun AiChatScreen(nav: NavHostController) {
     var voiceState by remember { mutableStateOf("idle") }   // idle | listening | processing
     var voiceNotice by remember { mutableStateOf<String?>(null) }
     var speakingMsgId by remember { mutableStateOf<Long?>(null) }
-    // دستیار صوتی همیشه‌شنو (نسخهٔ ۱.۶.۱) — گفت‌وگوی پیوسته: پس از هر پاسخ، خودکار دوباره می‌شنود
-    var continuousMode by remember { mutableStateOf(false) }
     var speaking by remember { mutableStateOf(false) }
 
     val aiModeText = when {
@@ -133,7 +131,7 @@ fun AiChatScreen(nav: NavHostController) {
         }
     }
 
-    // پایان خودکار وضعیت «در حال خواندن» — برای حلقهٔ همیشه‌شنو (اگر خوانش آغاز نشد یا تمام شد)
+    // پایان خودکار وضعیت «در حال خواندن» اگر خوانش آغاز نشد یا تمام شد
     LaunchedEffect(speaking) {
         if (!speaking) return@LaunchedEffect
         var silentTicks = 0
@@ -281,7 +279,6 @@ fun AiChatScreen(nav: NavHostController) {
      * پرسش صوتی (نسخهٔ ۱.۶) — اولویت با موتور آفلاین Vosk (اگر مدل دانلود شده باشد)،
      * سپس تشخیص روی دستگاه/سرویس سیستم با زبان fa-IR. متن شنیده‌شده بلافاصله ارسال
      * و پاسخ با بلندگو خوانده می‌شود (گفت‌وگوی دوطرفه).
-     * در «گفت‌وگوی پیوسته» (همیشه‌شنو)، پس از پایان هر پاسخ حلقهٔ خودکار دوباره شنیدن را آغاز می‌کند.
      */
     fun startVoiceQuestion() {
         if (voiceState == "listening" || sending) return
@@ -300,13 +297,7 @@ fun AiChatScreen(nav: NavHostController) {
                 },
                 onError = { msg ->
                     voiceState = "idle"
-                    if (continuousMode) {
-                        // خطای واقعی موتور گفتار → حلقهٔ پیوسته متوقف می‌شود تا کاربر در جریان باشد
-                        continuousMode = false
-                        voiceNotice = "خطای تشخیص گفتار: $msg — گفت‌وگوی پیوسته متوقف شد."
-                    } else {
-                        voiceNotice = msg
-                    }
+                    voiceNotice = msg
                 }
             )
             return
@@ -332,22 +323,11 @@ fun AiChatScreen(nav: NavHostController) {
             override fun onEndOfSpeech() { voiceState = "processing" }
             override fun onError(error: Int) {
                 voiceState = "idle"
-                // در گفت‌وگوی پیوسته، «صدایی شنیده نشد» طبیعی است — بی‌صدا دوباره می‌شنویم
-                voiceNotice = if (continuousMode &&
-                    (error == android.speech.SpeechRecognizer.ERROR_NO_MATCH || error == android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
-                ) {
-                    null
-                } else when (error) {
+                voiceNotice = when (error) {
                     android.speech.SpeechRecognizer.ERROR_NO_MATCH,
                     android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "صدایی شنیده نشد؛ دوباره دکمهٔ میکروفن را بزنید یا سوال را بنویسید."
-                    android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
-                        continuousMode = false
-                        "مجوز میکروفن داده نشده است."
-                    }
-                    else -> {
-                        if (continuousMode) continuousMode = false
-                        "تشخیص گفتار ناموفق بود؛ سوال را بنویسید یا برای تشخیص مطمئن آفلاین، مدل گفتار فارسی را در تنظیمات دانلود کنید."
-                    }
+                    android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "مجوز میکروفن داده نشده است."
+                    else -> "تشخیص گفتار ناموفق بود؛ سوال را بنویسید یا برای تشخیص مطمئن آفلاین، مدل گفتار فارسی را در تنظیمات دانلود کنید."
                 }
             }
             override fun onResults(results: android.os.Bundle?) {
@@ -375,46 +355,6 @@ fun AiChatScreen(nav: NavHostController) {
     fun startVoiceFlow() {
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (granted) startVoiceQuestion() else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-    }
-
-    /**
-     * روشن/خاموش کردن «دستیار صوتی همیشه‌شنو» (نسخهٔ ۱.۶.۱):
-     * روشن → پس از هر پاسخ، بلندگو جواب را می‌خواند و خودکار دوباره می‌شنود؛
-     * خاموش → شنیدن و خوانش متوقف می‌شود.
-     */
-    fun toggleContinuous() {
-        if (!continuousMode) {
-            val canListen = OfflineSpeechModel.isReady(context) || speech != null
-            if (!canListen) {
-                voiceNotice = "تشخیص گفتار روی این دستگاه در دسترس نیست؛ مدل گفتار آفلاین را در تنظیمات دانلود کنید یا با متن بپرسید."
-                return
-            }
-            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                voiceNotice = "برای گفت‌وگوی پیوسته، مجوز میکروفن را تأیید کنید؛ سپس دوباره دکمهٔ 🎧 را بزنید."
-                return
-            }
-            continuousMode = true
-            voiceNotice = null
-            FaTts.stop()
-            startVoiceQuestion()
-        } else {
-            continuousMode = false
-            stopVoice()
-            FaTts.stop()
-        }
-    }
-
-    // حلقهٔ «همیشه‌شنو» (نسخهٔ ۱.۶.۱): وقتی گفت‌وگوی پیوسته فعال است، پس از پایان هر
-    // پاسخ (خوانش بلندگو) خودکار دوباره شنیدن آغاز می‌شود تا کاربر بدون لمس دکمه،
-    // پیوسته سوال بپرسد و جواب بشنود.
-    LaunchedEffect(continuousMode, sending, speaking, voiceState) {
-        if (!continuousMode || sending || speaking || voiceState != "idle") return@LaunchedEffect
-        delay(900)
-        if (continuousMode && !sending && !speaking && voiceState == "idle") {
-            startVoiceQuestion()
-        }
     }
 
     // سوالات آماده (نسخهٔ ۱.۶) — یک لمس، بدون تایپ؛ «تحلیل هفته» مسیر اختصاصی دارد
@@ -483,7 +423,7 @@ fun AiChatScreen(nav: NavHostController) {
                         Text("سلام ${profile?.name ?: ""}! 👋", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "مشاور تغذیه شما هستم. از چیپ‌های زیر یک لمس بپرسید، با میکروفن صوتی بپرسید، یا بنویسید:\n• 📊 تحلیل هفته\n• 🍎 میان‌وعده چی بخورم؟\n• 🍃 جایگزین برنج سفید چی بخورم؟\n• وضعیت آب و ورزش من چطوره؟\n\n🎧 دکمهٔ هدفون را بزنید تا دستیار «همیشه‌شنو» شود: بدون لمس دکمه، پیوسته می‌شنوید و جواب را با بلندگو می‌شنوید.",
+                            "مشاور تغذیه شما هستم. از چیپ‌های زیر یک لمس بپرسید، با میکروفن صوتی بپرسید، یا بنویسید:\n• 📊 تحلیل هفته\n• 🍎 میان‌وعده چی بخورم؟\n• 🍃 جایگزین برنج سفید چی بخورم؟\n• وضعیت آب و ورزش من چطوره؟",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -592,16 +532,11 @@ fun AiChatScreen(nav: NavHostController) {
             }
         }
 
-        // نوار وضعیت گفتار صوتی (نسخهٔ ۱.۶) + وضعیت همیشه‌شنو (نسخهٔ ۱.۶.۱)
+        // نوار وضعیت گفتار صوتی (نسخهٔ ۱.۶)
         val voiceLine = when (voiceState) {
-            "listening" -> if (continuousMode) "🎧 همیشه‌شنو — در حال شنیدن... سوال‌تان را بگویید" else "🎙 در حال شنیدن... سوال‌تان را بگویید"
+            "listening" -> "🎙 در حال شنیدن... سوال‌تان را بگویید"
             "processing" -> "⏳ در حال پردازش گفتار..."
-            else -> when {
-                sending -> if (continuousMode) "🤖 در حال پاسخ‌دادن؛ سپس دوباره می‌شنوم..." else (voiceNotice ?: "")
-                speaking -> if (continuousMode) "🔊 خواندن پاسخ؛ سپس دوباره می‌شنوم..." else (voiceNotice ?: "")
-                continuousMode -> "🎧 آمادهٔ شنیدن — سوال بعدی را بگویید"
-                else -> voiceNotice ?: ""
-            }
+            else -> voiceNotice ?: ""
         }
         if (voiceLine.isNotBlank()) {
             Row(
@@ -611,7 +546,7 @@ fun AiChatScreen(nav: NavHostController) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(voiceLine, color = Teal, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                if (voiceState == "listening" && !continuousMode) {
+                if (voiceState == "listening") {
                     Text(
                         "توقف",
                         color = Color.White,
@@ -620,18 +555,6 @@ fun AiChatScreen(nav: NavHostController) {
                         modifier = Modifier
                             .background(Teal, RoundedCornerShape(10.dp))
                             .clickable { stopVoice() }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-                if (continuousMode) {
-                    Text(
-                        "پایان گفت‌وگو",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .background(Color(0xFFEF4444), RoundedCornerShape(10.dp))
-                            .clickable { toggleContinuous() }
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
@@ -660,7 +583,7 @@ fun AiChatScreen(nav: NavHostController) {
 
         Spacer(Modifier.height(6.dp))
 
-        // نوار ورودی — با میکروفن پرسش صوتی (نسخهٔ ۱.۶) و دستیار همیشه‌شنو (نسخهٔ ۱.۶.۱)
+        // نوار ورودی — با میکروفن پرسش صوتی (نسخهٔ ۱.۶)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -694,17 +617,6 @@ fun AiChatScreen(nav: NavHostController) {
                 label = "سوال یا درخواست خود را بنویسید...",
                 modifier = Modifier.weight(1f)
             )
-            Spacer(Modifier.width(6.dp))
-            // دستیار صوتی همیشه‌شنو — گفت‌وگوی پیوسته (نسخهٔ ۱.۶.۱)
-            Box(
-                Modifier
-                    .size(46.dp)
-                    .background(if (continuousMode) Color(0xFF7C3AED) else Navy, CircleShape)
-                    .clickable { toggleContinuous() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Filled.Headset, "دستیار همیشه‌شنو (گفت‌وگوی پیوسته)", tint = Color.White, modifier = Modifier.size(20.dp))
-            }
             Spacer(Modifier.width(6.dp))
             Box(
                 Modifier
