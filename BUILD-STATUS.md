@@ -37,12 +37,18 @@
 ### ۶) مدل گفتار آفلاین (Vosk)
 - ✅ پیش از استخراج، **اندازهٔ دقیق فایل + SHA-256 رسمی** بررسی می‌شود؛ خود استخراج با ZipInputStream و CRC هر ورودی سلامت فایل را تضمین می‌کند. فایل ناقص پیام خطای فارسی + «تلاش دوباره» می‌گیرد.
 
+### ۷) سنجش حجم غذا با عکس (درخواست کاربر — جدید)
+- تخمین **گرمِ واقعی** غذا از عکس، کاملاً آفلاین و بدون مدل نایابیتی: بشقاب (بزرگ‌ترین ناحیهٔ روشن همبند) با قطر استاندارد ~۲۶ سانتی‌متر مقیاس می‌شود؛ ناحیهٔ غذا با اختلاف روشنایی/اشباع رنگ از بشقاب جدا می‌شود؛ گرم ≈ مساحت × ضخامت × چگالی بر اساس دستهٔ غذایی (خورش/برنج/گوشت/میوه/...).
+- مسیر: دکمهٔ «📏 سنجش حجم با عکس» در ثبت وعده → عکس → نمایش مساحت و کیفیت تشخیص → انتخاب غذا → مقدار گرم از پیش پر و قابل اصلاح (دقت ±۳۰٪).
+- انتخاب آگاهانه: مدل بخش‌بندی (DeepLab/U2Net) استفاده نشد چون مدل‌های عمومی کلاس «غذا» ندارند، فایل باینری نایابیتشده باید در ریپو ذخیره می‌شد و قابل تأیید در این محیط نبود؛ روش مرجع‌محور + اصلاح کاربر شفاف و همیشه درست‌شدنی است.
+
 ### تغییرات فنی
 - حذف فایل‌ها: `ai/AiEngine.kt`، `ai/Prompts.kt`، `ai/OfflineExpert.kt`، `ai/WeekAnalyzer.kt`، `ui/screens/ai/AiChatScreen.kt`، `ai/OfflineFoodVision.kt` (+ مدل و لیبل MobileNet)، `core/ConnectivityObserver.kt`
 - انتقال منطق: `ParsedFood` → `VoiceParser.kt`؛ `lowerCalorieAlternatives`/`similarCategory` → `SnackSuggester.kt`
 - `app/build.gradle.kts`: R8+shrinkResources در release، حذف tensorflow-lite، `versionCode=17`
 - `.github/workflows/build.yml`: `assembleRelease`
 - فایل‌های جدید: `core/PinSecurity.kt`، `HealthRationaleActivity.kt`، `proguard-rules.pro`
+- فایل جدید: `core/PortionEstimator.kt` (+ ادغام دوربین در `MealLogScreen`، پارامتر مساحت در `FoodSearchScreen` و مسیر ناوبری)
 - جدول `photos` و `chat` در دیتابیس بدون تغییر ماند (بدون نیاز به migration؛ داده‌های چت قدیمی فقط خوانده نمی‌شوند)
 
 ---

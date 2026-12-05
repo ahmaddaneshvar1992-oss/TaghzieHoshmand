@@ -72,7 +72,7 @@ object Routes {
     const val FOOD = "food"
     const val PROGRESS = "progress"
     const val PROFILE = "profile"
-    val TABS = listOf(HOME, FOOD, AI, PROGRESS, PROFILE)
+    val TABS = listOf(HOME, FOOD, PROGRESS, PROFILE)
 }
 
 /** ناوبری ریشه با تصمیم‌گیری شروع: ثبت‌نام / قفل / خانه — pendingTarget برای deep-link نوتیفیکیشن */
@@ -140,10 +140,13 @@ fun RootNav(pendingTarget: String? = null, pendingSeq: Long = 0L) {
         }
 
         composable(
-            "foodSearch?meal={meal}",
-            arguments = listOf(navArgument("meal") { type = NavType.IntType; defaultValue = 0 })
+            "foodSearch?meal={meal}&area={area}",
+            arguments = listOf(
+                navArgument("meal") { type = NavType.IntType; defaultValue = 0 },
+                navArgument("area") { type = NavType.IntType; defaultValue = 0 }
+            )
         ) { entry ->
-            FoodSearchScreen(nav, mealType = entry.arguments?.getInt("meal") ?: 0)
+            FoodSearchScreen(nav, mealType = entry.arguments?.getInt("meal") ?: 0, estAreaTenths = entry.arguments?.getInt("area") ?: 0)
         }
         composable("water") { WaterScreen(nav) }
         composable("exercise") { ExerciseScreen(nav) }

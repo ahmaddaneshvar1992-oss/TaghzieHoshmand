@@ -4,6 +4,13 @@ package ir.taghziehoshmand.app.ui.screens.food
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.core.content.FileProvider
+import ir.taghziehoshmand.app.core.PortionEstimator
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +65,7 @@ import androidx.navigation.NavHostController
 import ir.taghziehoshmand.app.TaghzieApp
 import ir.taghziehoshmand.app.ai.OfflineSpeechModel
 import ir.taghziehoshmand.app.ai.ParsedFood
+import ir.taghziehoshmand.app.ai.VoiceParser
 import ir.taghziehoshmand.app.core.DayUtil
 import ir.taghziehoshmand.app.core.Fa
 import ir.taghziehoshmand.app.core.JalaliDate
@@ -161,7 +169,9 @@ fun MealLogScreen(nav: NavHostController) {
         voiceMessage = null
         voiceState = "extracting"
         scope.launch {
-            val items = container.ai.extractFoodsFromVoice(text)
+            // نسخهٔ ۱.۹: استخراج صوتی کاملاً آفلاین — مطابقت مستقیم با پایگاه دادهٔ داخلی (مسیر ابری حذف شد)
+            val items = runCatching { VoiceParser.parse(text, container.foodDao.pool()) }
+                .getOrDefault(emptyList()).ifEmpty { null }
             voiceState = "idle"
             if (items.isNullOrEmpty()) {
                 voiceMessage = "غذایی از «$text» شناسایی نشد؛ دقیق‌تر بنویسید (مثلاً: یک بشقاب قورمه سبزی با برنج)."
@@ -261,6 +271,40 @@ fun MealLogScreen(nav: NavHostController) {
         OfflineSpeechModel.stopListening()
     }
 
+    // ===== نسخهٔ ۱.۹: سنجش حجم غذا با عکس — تخمین گرم بر اساس بشقاب مرجع (کاملاً آفلاین) =====
+    var estArea by remember { mutableStateOf(0.0) }
+    var estQuality by remember { mutableStateOf(0) }
+    var showEstDialog by remember { mutableStateOf(false) }
+    val estPhotoFile = remember { mutableStateOf<File?>(null) }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = estPhotoFile.value
+        if (ok && f != null) {
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        context.contentResolver.openInputStream(Uri.fromFile(f))?.use {
+                            BitmapFactory.decodeStream(it, null, bounds)
+                        }
+                        var sample = 1
+                        while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
+                        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                        val bmp = context.contentResolver.openInputStream(Uri.fromFile(f))?.use {
+                            BitmapFactory.decodeStream(it, null, opts)
+                        }
+                        bmp?.let { PortionEstimator.estimate(it) }
+                    }.getOrNull()
+                }
+                if (res != null && res.areaCm2 > 0.0) {
+                    estArea = res.areaCm2
+                    estQuality = res.quality
+                    showEstDialog = true
+                } else {
+                    voiceMessage = "تحلیل عکس ممکن نشد؛ دوباره عکس بگیرید"
+                }
+            }
+        }
+    }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startListening()
         else voiceMessage = "برای ثبت صوتی، مجوز میکروفن را تأیید کنید."
@@ -505,6 +549,20 @@ fun MealLogScreen(nav: NavHostController) {
                     }
                 }
             )
+            Spacer(Modifier.height(8.dp))
+            PrimaryButton(
+                text = "سنجش حجم با عکس — تخمین گرم غذا",
+                emoji = "📏",
+                container = ir.taghziehoshmand.app.ui.theme.Navy,
+                onClick = {
+                    runCatching {
+                        val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+                        val f = File(dir, "estimate_${System.currentTimeMillis()}.jpg")
+                        estPhotoFile.value = f
+                        cameraLauncher.launch(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f))
+                    }
+                }
+            )
             // نمایش زندهٔ جملهٔ در حال شنیده‌شدن (موتور آفلاین Vosk)
             if ((voiceState == "listening" || voiceState == "preparing") && voicePartial.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
@@ -690,6 +748,48 @@ fun MealLogScreen(nav: NavHostController) {
             },
             dismissButton = {
                 TextButton(onClick = { showTextSheet = false }) { Text("انصراف") }
+            }
+        )
+    }
+
+    // نسخهٔ ۱.۹: نتیجهٔ سنجش حجم از عکس
+    if (showEstDialog) {
+        AlertDialog(
+            onDismissRequest = { showEstDialog = false },
+            title = { Text("تخمین حجم از عکس 📏", color = MaterialTheme.colorScheme.onSurface) },
+            text = {
+                Column {
+                    Text(
+                        "مساحت تقریبی غذا روی بشقاب: ${Fa.num(String.format(java.util.Locale.US, "%.0f", estArea))} سانتی‌متر مربع",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        when (estQuality) {
+                            2 -> "کیفیت تشخیص: خوب — بشقاب پیدا شد و مقیاس درست است"
+                            1 -> "کیفیت: متوسط — بشقاب پیدا نشد؛ تخمین از عرض تصویر"
+                            else -> "تخمین نامطمئن — بعد از انتخاب غذا مقدار را دستی اصلاح کنید"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Teal
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "بعد از انتخاب غذا، مقدار گرم بر اساس ضخامت و چگالی همان دستهٔ غذایی تخمین زده می‌شود (دقت حدود ±۳۰٪) و قابل اصلاح است.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showEstDialog = false
+                    nav.navigate("foodSearch?meal=$selectedMeal&area=${(estArea * 10).toInt()}")
+                }) { Text("انتخاب غذا", color = Teal) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEstDialog = false }) { Text("بی‌خیال") }
             }
         )
     }

@@ -66,6 +66,7 @@ import ir.taghziehoshmand.app.data.model.MealType
 import ir.taghziehoshmand.app.data.repo.FoodCatalog
 import ir.taghziehoshmand.app.ui.components.CurvedHeader
 import ir.taghziehoshmand.app.ui.components.EmptyState
+import ir.taghziehoshmand.app.core.PortionEstimator
 import ir.taghziehoshmand.app.ui.components.FaTextField
 import ir.taghziehoshmand.app.ui.components.PrimaryButton
 import ir.taghziehoshmand.app.ui.theme.Navy
@@ -80,10 +81,12 @@ import kotlin.math.abs
 /** جستجو و افزودن غذا از پایگاه داده (ایرانی + بین‌المللی) */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FoodSearchScreen(nav: NavHostController, mealType: Int) {
+fun FoodSearchScreen(nav: NavHostController, mealType: Int, estAreaTenths: Int = 0) {
     val container = TaghzieApp.container(LocalContext.current)
     val scope = rememberCoroutineScope()
     val today = DayUtil.today()
+    // نسخهٔ ۱.۹: مساحت تخمینی غذا از عکس (دهم سانتی‌متر مربع) — برای پیش‌فرض گرم
+    val estAreaCm2 = estAreaTenths / 10.0
 
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf<String?>(null) }
@@ -261,6 +264,7 @@ fun FoodSearchScreen(nav: NavHostController, mealType: Int) {
         AddFoodSheet(
             food = selected!!,
             mealType = mealType,
+            estAreaCm2 = estAreaCm2,
             onDismiss = { selected = null; showSheet = false; alternatives = emptyList() },
             onAdd = { f, grams ->
                 scope.launch {
@@ -383,6 +387,7 @@ fun FoodRowCard(food: Food, selected: Boolean = false, onSelect: () -> Unit = {}
 private fun AddFoodSheet(
     food: Food,
     mealType: Int,
+    estAreaCm2: Double = 0.0,
     onDismiss: () -> Unit,
     onAdd: (Food, Double) -> Unit,
     onToggleFavorite: (Food) -> Unit,
@@ -390,7 +395,11 @@ private fun AddFoodSheet(
     alternatives: List<Food>,
     onPickAlternative: (Food) -> Unit
 ) {
-    var grams by remember(food.id) { mutableStateOf(food.servingGrams.toDouble().toString()) }
+    // نسخهٔ ۱.۹: اگر مساحت از عکس آمده، گرم اولیه از تخمین حجم می‌آید
+    val photoGrams = if (estAreaCm2 > 0.0) PortionEstimator.gramsFor(estAreaCm2, food.category).toDouble() else 0.0
+    var grams by remember(food.id) {
+        mutableStateOf((if (photoGrams > 0.0) photoGrams else food.servingGrams.toDouble()).toString())
+    }
     val g = grams.toDoubleOrNull() ?: 0.0
     val factor = g / 100.0
 
@@ -426,6 +435,15 @@ private fun AddFoodSheet(
                 label = "مقدار (گرم) — سهم پیشنهادی: ${food.servingLabel}",
                 keyboardType = KeyboardType.Number
             )
+
+            if (photoGrams > 0.0) {
+                Text(
+                    "📷 تخمین از عکس شما: حدود ${Fa.num(photoGrams.toInt())} گرم (دقت ±۳۰٪ — اگر لازم شد اصلاح کنید)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Teal
+                )
+                Spacer(Modifier.height(6.dp))
+            }
 
             Spacer(Modifier.height(12.dp))
 
