@@ -55,7 +55,6 @@ import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.WeightRecord
 import androidx.navigation.NavHostController
 import ir.taghziehoshmand.app.TaghzieApp
-import ir.taghziehoshmand.app.ai.AiModelManager
 import ir.taghziehoshmand.app.ai.OfflineSpeechModel
 import ir.taghziehoshmand.app.core.DayUtil
 import ir.taghziehoshmand.app.core.Fa
@@ -470,12 +469,6 @@ fun SettingsScreen(nav: NavHostController) {
 
             Spacer(Modifier.height(16.dp))
 
-            // مدل هوشمند روی دستگاه (نسخهٔ ۱.۵.۳) — دانلود اختیاری Qwen2.5-1.5B
-            SectionTitle("مدل هوشمند روی دستگاه 🧠")
-            AiModelCard()
-
-            Spacer(Modifier.height(16.dp))
-
             // موتور گفتار آفلاین فارسی (نسخهٔ ۱.۵.۳) — مدل اختیاری Vosk
             SectionTitle("موتور گفتار آفلاین فارسی 🎙")
             SpeechModelCard()
@@ -631,7 +624,7 @@ fun SettingsScreen(nav: NavHostController) {
                 Column(Modifier.padding(14.dp)) {
                     Text("درباره «تغذیه هوشمند»", fontWeight = FontWeight.Bold, color = Navy)
                     Spacer(Modifier.height(6.dp))
-                    Text("نسخه ${Fa.num("1.7.0")} — کاملاً فارسی و آفلاین. داده‌ها فقط روی گوشی شما ذخیره می‌شوند. جدید در این نسخه: دانلود مدل هوشمند با انتخاب خودکار سریع‌ترین سرور و ادامهٔ بی‌وقفه روی سرور جایگزین در قطعی، نصب سبک‌تر با فایل مخصوص معماری گوشی (arm64 تقریباً نصف)، یادآور هوشمند وعده بر اساس ساعت‌های واقعی غذاخوردن شما، و ویجت جدید صفحهٔ اصلی با حلقهٔ پیشرفت آب، بودجهٔ کالری باقی‌مانده و ثبت سریع بدون باز شدن اپ. قابلیت‌های نسخهٔ قبل: دانلود قابل‌ادامهٔ مدل، هدف آبِ هوشمند و پیشنهاد میان‌وعدهٔ هوشمند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("نسخه ${Fa.num("1.8.0")} — کاملاً فارسی و آفلاین. داده‌ها فقط روی گوشی شما ذخیره می‌شوند. جدید در این نسخه: حذف «مدل هوشمند روی دستگاه» — اپ حدود ۲۶ مگابایت سبک‌تر شد و تنظیمات ساده‌تر؛ چت در حالت آفلاین از پایگاه دانش داخلی و با اینترنت از سرویس ابری پاسخ می‌دهد (پاسخ آنلاین تغییری نکرده است). موتور گفتار آفلاین فارسی (Vosk) جدا از این مدل بود و سر جایش است. قابلیت‌های نسخهٔ قبل: دانلود با انتخاب خودکار سریع‌ترین سرور، نصب سبک‌تر با فایل مخصوص معماری گوشی، یادآور هوشمند وعده بر اساس ساعت‌های واقعی غذاخوردن، و ویجت حلقه‌ای آب و بودجهٔ کالری با ثبت سریع.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
@@ -735,109 +728,6 @@ private fun SpeechModelCard() {
                         container = Navy,
                         onClick = { OfflineSpeechModel.startDownload(context) }
                     )
-                }
-            }
-        }
-    }
-}
-
-/** کارت مدیریت «مدل هوشمند روی دستگاه» (Qwen2.5-1.5B) — دانلود اختیاری ~۱٫۶ گیگابایتی */
-@Composable
-private fun AiModelCard() {
-    val context = LocalContext.current
-    var prog by remember { mutableStateOf(AiModelManager.progress(context)) }
-    var free by remember { mutableStateOf(0L) }
-    LaunchedEffect(Unit) {
-        free = AiModelManager.freeBytes(context)
-        while (true) {
-            val p = AiModelManager.progress(context)
-            if (p != prog) prog = p
-            delay(1000)
-        }
-    }
-    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.padding(14.dp)) {
-            Text(
-                "با دانلود این مدل (Qwen2.5-1.5B — مدل رسمی Google AI Edge)، پاسخ‌های چت‌بات در حالت آفلاین از هوش مصنوعی واقعی روی خود گوشی تولید می‌شود؛ هوشمندتر از پایگاه دانش داخلی، بدون اینترنت و بدون ارسال داده به هیچ سروری. دانلود کاملاً اختیاری است و اپ بدون آن هم کامل کار می‌کند. اگر اینترنت وسط دانلود قطع شود، فایل نیمه‌کاره نگه داشته می‌شود و با «تلاش دوباره» دقیقاً از همان نقطه ادامه می‌یابد؛ هیچ‌گاه از صفر شروع نمی‌شود.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(10.dp))
-            when (prog.state) {
-                AiModelManager.State.DONE -> {
-                    Text(
-                        "مدل هوشمند روی این دستگاه نصب و آماده است ✅",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Green
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "از این پس در حالت آفلاین، پاسخ‌های چت از همین مدل داده می‌شود (اولین پاسخ ممکن است چند ده ثانیه طول بکشد).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    TextButton(onClick = { AiModelManager.deleteModel(context) }) {
-                        Text("حذف مدل از دستگاه", color = Color(0xFFEF4444))
-                    }
-                }
-                AiModelManager.State.DOWNLOADING, AiModelManager.State.WAITING_FOR_NETWORK -> {
-                    Text(
-                        "در حال دانلود مدل… ${Fa.num(prog.percent)}٪ (${Fa.num((prog.bytes / 1_000_000L).toInt())} از ${Fa.num((prog.total / 1_000_000L).toInt())} مگابایت)" +
-                            (prog.reasonFa?.let { " — $it" } ?: ""),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Teal
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        progress = { prog.percent / 100f },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "دانلود در پس‌زمینه ادامه دارد؛ می‌توانید از برنامه خارج شوید. با قطع اینترنت، خودکار از همان نقطه ادامه می‌دهیم.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (prog.state == AiModelManager.State.WAITING_FOR_NETWORK) {
-                            TextButton(onClick = { AiModelManager.startDownload(context, true) }) {
-                                Text("ادامه با دیتای موبایل", color = Teal, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        TextButton(onClick = { AiModelManager.deleteModel(context) }) {
-                            Text("لغو دانلود", color = Color(0xFFEF4444))
-                        }
-                    }
-                }
-                AiModelManager.State.FAILED -> {
-                    Text(
-                        prog.reasonFa ?: "دانلود ناموفق بود",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFEF4444)
-                    )
-                    TextButton(onClick = { AiModelManager.startDownload(context, false) }) {
-                        Text("تلاش دوباره", color = Teal, fontWeight = FontWeight.Bold)
-                    }
-                }
-                AiModelManager.State.NOT_STARTED -> {
-                    val enough = free >= AiModelManager.MIN_FREE_BYTES
-                    Text(
-                        "حجم مدل: ${AiModelManager.MODEL_SIZE_FA} — فضای خالی لازم: حدود ۴ گیگابایت. فضای آزاد فعلی: ${Fa.num((free / 1_000_000_000L).toInt())} گیگابایت",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (enough) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFFF59E0B)
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    PrimaryButton(
-                        text = "دانلود مدل هوشمند (${AiModelManager.MODEL_SIZE_FA})",
-                        emoji = "⬇️",
-                        container = Navy,
-                        onClick = { AiModelManager.startDownload(context, false) }
-                    )
-                    TextButton(onClick = { AiModelManager.startDownload(context, true) }) {
-                        Text("دانلود با دیتای موبایل 📶", color = Teal, fontWeight = FontWeight.Bold)
-                    }
                 }
             }
         }

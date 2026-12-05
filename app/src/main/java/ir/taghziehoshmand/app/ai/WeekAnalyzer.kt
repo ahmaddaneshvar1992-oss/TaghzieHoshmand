@@ -171,7 +171,7 @@ object WeekAnalyzer {
             }
             append("\n💡 توصیه‌های این هفته:\n")
             tips.take(3).forEachIndexed { i, t -> append(Fa.num(i + 1)).append(". ").append(t).append("\n") }
-            append("\n(این تحلیل قاعده‌محور آفلاین است؛ با دانلود «مدل هوشمند روی دستگاه» از تنظیمات یا اتصال اینترنت، تحلیل هوشمندتر و شخصی‌تر می‌گیرید.)")
+            append("\n(این تحلیل قاعده‌محور آفلاین است؛ با اتصال اینترنت، تحلیل هوشمندتر و شخصی‌تر از سرویس ابری می‌گیرید.)")
         }
 
         return Report(hasData = true, statsText = stats, fallback = fallback)

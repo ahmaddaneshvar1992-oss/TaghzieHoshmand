@@ -39,12 +39,12 @@ import kotlin.math.abs
  * - تحلیل چندغذایی یک عکس با ثبت جداگانهٔ هر غذا در «ثبت وعده»
  * - استخراج غذا از جمله صوتی (ثبت صوتی) — از ۱.۵.۲ کاملاً آفلاین هم کار می‌کند
  *
- * جدید در نسخهٔ ۱.۵.۳: «مدل هوشمند روی دستگاه» — اگر کاربر مدل Qwen2.5-1.5B را در
- * تنظیمات دانلود کند، پاسخ‌های آفلاین چت از همان مدل (MediaPipe LlmInference) تولید می‌شود.
+ * جدید در نسخهٔ ۱.۸: «مدل هوشمند روی دستگاه» حذف شد — پاسخ آفلاین از متخصص داخلی
+ * (پایگاه دانش) داده می‌شود و با اینترنت، سرویس ابری پاسخ می‌دهد؛ اپ حدود ۲۶ مگابایت سبک‌تر.
  *
  * جدید در نسخهٔ ۱.۶:
  * - «تحلیل هفته»: آمار ۷ روز اخیر (WeekAnalyzer) + تحلیل هوشمند با زنجیرهٔ
- *   مدل روی دستگاه ← سرویس ابری ← تحلیل قاعده‌محور داخلی
+ *   سرویس ابری ← تحلیل قاعده‌محور داخلی
  * - «پیشنهاد جایگزین» دیتابیسی: وقتی کاربر می‌پرسد «جایگزین X چی بخورم؟» حتی بدون
  *   مدل و بدون اینترنت، مقایسهٔ عددی جایگزین‌های سبک‌تر از پایگاه دادهٔ ۳۳۹ غذایی داده می‌شود
  * - ثبت خودکار وعده از عکس در حالت رمضان با پنجرهٔ سحری/افطار (سحری=صبحانه، افطار=شام)
@@ -198,20 +198,7 @@ class AiEngine(
         } else {
             val snap = snapshot(dayId)
             val question = "این آمار را مثل یک متخصص تغذیه تحلیل کن: نقاط قوت، نقاط ضعف و حداکثر سه توصیهٔ عملی و ساده بده."
-            val prompt = buildString {
-                append(dynamicSystemPrompt(settings))
-                append("\n\n")
-                append(Prompts.userContext(OfflineContext.summary(snap)))
-                append("\n\n")
-                append(report.statsText)
-                append("\n\n")
-                append(question)
-                append("\nپاسخ (فقط فارسی، مفید و مختصر):")
-            }
-            val local = if (LocalLlm.isInstalled(context))
-                runCatching { LocalLlm.generate(context, prompt) }.getOrNull() else null
             when {
-                !local.isNullOrBlank() -> local
                 connectivity.now() && settings.aiOnline && settings.ai.ready -> try {
                     val cfg = settings.ai.effective()
                     AiHttp.chat(
@@ -289,22 +276,8 @@ class AiEngine(
     }
 
     private suspend fun offlineReply(text: String, snap: UserSnapshot): String {
-        // نسخهٔ ۱.۵.۳: اگر «مدل هوشمند روی دستگاه» دانلود شده باشد، پاسخ اصلی از همان مدل
-        // تولید می‌شود (کیفیت نزدیک به چت ابری، کاملاً بدون اینترنت)؛ در هر خطا یا نبود مدل،
-        // متخصص آفلاین داخلی (پایگاه دانش + پایگاه دادهٔ ۳۳۹ غذایی) پاسخ می‌دهد.
-        if (LocalLlm.isInstalled(context)) {
-            val settings = prefs.settingsFlow.first()
-            val prompt = buildString {
-                append(dynamicSystemPrompt(settings))
-                append("\n\n")
-                append(Prompts.userContext(OfflineContext.summary(snap)))
-                adaptiveInsightText()?.let { append("\n").append(it) }
-                append("\n\nپرسش کاربر: ").append(text)
-                append("\nپاسخ (فقط فارسی، مفید، مختصر و بدون تکرار پرسش):")
-            }
-            val local = runCatching { LocalLlm.generate(context, prompt) }.getOrNull()
-            if (!local.isNullOrBlank()) return local
-        }
+        // نسخهٔ ۱.۸: «مدل هوشمند روی دستگاه» حذف شد؛ پاسخ آفلاین از متخصص داخلی
+        // (پایگاه دانش + پایگاه دادهٔ ۳۳۹ غذایی) داده می‌شود.
         // نسخهٔ ۱.۶: درخواست «جایگزین X چی بخورم؟» → مقایسهٔ عددی مستقیم از پایگاه داده
         // (دقیق‌تر از پاسخ عمومی؛ حتی بدون مدل هوشمند و کاملاً آفلاین کار می‌کند)
         alternativeFromDb(text)?.let { return it }

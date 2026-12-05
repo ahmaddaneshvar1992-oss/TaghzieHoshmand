@@ -26,8 +26,8 @@ android {
         applicationId = "ir.taghziehoshmand.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "1.7.0"
+        versionCode = 16
+        versionName = "1.8.0"
         resourceConfigurations += listOf("fa")
         vectorDrawables { useSupportLibrary = true }
         // کتابخانهٔ اجرای مدل هوشمند فقط برای CPUهای واقعی موبایل (کنترل حجم APK) — نسخهٔ ۱.۵.۳
@@ -126,7 +126,6 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
 
     // اجرای مدل زبانی پیشرفته روی دستگاه (Qwen2.5 — دانلود اختیاری ~۱٫۶ گیگابایت) — نسخهٔ ۱.۵.۳
-    implementation("com.google.mediapipe:tasks-genai:0.10.35")
 
     // موتور تشخیص گفتار کاملاً آفلاین فارسی (Vosk — مدل اختیاری ~۱٫۷ گیگابایت) — نسخهٔ ۱.۵.۳
     implementation("com.alphacephei:vosk-android:0.3.47")
