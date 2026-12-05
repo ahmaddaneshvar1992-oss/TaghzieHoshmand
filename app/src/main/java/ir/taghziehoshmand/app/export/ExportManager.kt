@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
+import androidx.room.withTransaction
 import ir.taghziehoshmand.app.core.DayUtil
 import ir.taghziehoshmand.app.core.Fa
 import ir.taghziehoshmand.app.core.JalaliDate
@@ -223,7 +224,7 @@ class ExportManager(
             val data = json.decodeFromString(BackupData.serializer(), text)
             val dbx = db
             // نسخهٔ ۱.۹: همهٔ پاک‌سازی‌ها و درج‌ها در یک تراکنش — فایل خراب/ناقص هیچ داده‌ای را خالی نمی‌کند
-            androidx.room.withTransaction(dbx) {
+            dbx.withTransaction {
             // پاک‌سازی جدول‌های داده — بازیابی بدون تکرار، حتی اگر چند بار اجرا شود
             dbx.mealDao().clearAll()
             dbx.waterDao().clearAll()
