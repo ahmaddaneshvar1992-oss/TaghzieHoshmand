@@ -92,6 +92,7 @@ data class AiConfig(
 @Serializable
 data class Settings(
     val darkMode: ThemeMode = ThemeMode.SYSTEM,
+    val ai: AiConfig = AiConfig(),
     val autoWaterReminder: Boolean = true,
     /** حالت رمضان — پنجره غذایی افطار تا سحر و توزیع آب (نسخه ۱.۵) */
     val ramadanMode: Boolean = false,

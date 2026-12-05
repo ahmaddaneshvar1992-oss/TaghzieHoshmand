@@ -697,8 +697,8 @@ private fun ConsentCard(onOnline: () -> Unit, onOffline: () -> Unit) {
             }
         }
         Spacer(Modifier.height(18.dp))
-        ir.taghziehoshmand.app.ui.components.PrimaryButton("🌐 ابری + آفلاین خودکار", "🤝", onClick = onOnline)
+        ir.taghziehoshmand.app.ui.components.PrimaryButton(text = "🌐 ابری + آفلاین خودکار", emoji = "🤝", onClick = onOnline)
         Spacer(Modifier.height(8.dp))
-        ir.taghziehoshmand.app.ui.components.PrimaryButton("📵 فقط آفلاین — بدون ارسال داده", "🔒", onClick = onOffline)
+        ir.taghziehoshmand.app.ui.components.PrimaryButton(text = "📵 فقط آفلاین — بدون ارسال داده", emoji = "🔒", onClick = onOffline)
     }
 }
