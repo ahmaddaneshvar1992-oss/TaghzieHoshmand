@@ -61,6 +61,7 @@ import ir.taghziehoshmand.app.data.prefs.AiConfig
 import ir.taghziehoshmand.app.core.Fa
 import ir.taghziehoshmand.app.data.prefs.Settings
 import ir.taghziehoshmand.app.ui.components.CurvedHeader
+import ir.taghziehoshmand.app.ui.components.FaTextField
 import ir.taghziehoshmand.app.ui.components.PrimaryButton
 import ir.taghziehoshmand.app.ui.components.SectionTitle
 import ir.taghziehoshmand.app.ui.screens.profile.ChoiceChip
