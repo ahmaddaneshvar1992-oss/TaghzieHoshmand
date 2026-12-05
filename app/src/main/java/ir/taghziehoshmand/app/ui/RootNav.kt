@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
@@ -47,7 +46,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import ir.taghziehoshmand.app.TaghzieApp
-import ir.taghziehoshmand.app.ui.screens.ai.AiChatScreen
 import ir.taghziehoshmand.app.ui.screens.auth.AuthScreen
 import ir.taghziehoshmand.app.ui.screens.auth.AuthMode
 import ir.taghziehoshmand.app.ui.screens.auth.LockScreen
@@ -72,7 +70,6 @@ import java.nio.charset.StandardCharsets
 object Routes {
     const val HOME = "home"
     const val FOOD = "food"
-    const val AI = "ai"
     const val PROGRESS = "progress"
     const val PROFILE = "profile"
     val TABS = listOf(HOME, FOOD, AI, PROGRESS, PROFILE)
@@ -135,9 +132,6 @@ fun RootNav(pendingTarget: String? = null, pendingSeq: Long = 0L) {
         composable(Routes.FOOD) {
             MainScaffold(nav, currentTab = Routes.FOOD) { MealLogScreen(nav) }
         }
-        composable(Routes.AI) {
-            MainScaffold(nav, currentTab = Routes.AI) { AiChatScreen(nav) }
-        }
         composable(Routes.PROGRESS) {
             MainScaffold(nav, currentTab = Routes.PROGRESS) { ProgressScreen(nav) }
         }
@@ -182,7 +176,6 @@ private fun BottomBar(nav: NavHostController, currentTab: String) {
     val items = listOf(
         Item(Routes.HOME, "خانه", Icons.Filled.Home),
         Item(Routes.FOOD, "تغذیه", Icons.Filled.Restaurant),
-        Item(Routes.AI, "هوش مصنوعی", Icons.Filled.AutoAwesome),
         Item(Routes.PROGRESS, "پیشرفت", Icons.Filled.BarChart),
         Item(Routes.PROFILE, "پروفایل", Icons.Filled.Person)
     )
@@ -202,38 +195,6 @@ private fun BottomBar(nav: NavHostController, currentTab: String) {
         ) {
             items.forEach { item ->
                 val selected = currentTab == item.route
-                val isAi = item.route == Routes.AI
-                if (isAi) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.clickable { nav.navigate(item.route) { popUpTo(Routes.HOME) { saveState = true }; launchSingleTop = true } }
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .background(
-                                        if (selected) ir.taghziehoshmand.app.ui.theme.Teal else ir.taghziehoshmand.app.ui.theme.Teal.copy(alpha = 0.14f),
-                                        RoundedCornerShape(16.dp)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(item.icon, null, tint = if (selected) Color.White else ir.taghziehoshmand.app.ui.theme.Teal, modifier = Modifier.size(24.dp))
-                            }
-                            Text(
-                                item.label,
-                                fontSize = 10.sp,
-                                color = if (selected) ir.taghziehoshmand.app.ui.theme.Teal else Color(0xFF5A6B7C),
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                            )
-                        }
-                    }
-                } else {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
@@ -254,7 +215,6 @@ private fun BottomBar(nav: NavHostController, currentTab: String) {
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                         )
                     }
-                }
             }
         }
     }

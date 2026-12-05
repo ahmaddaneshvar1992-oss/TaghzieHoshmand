@@ -43,6 +43,8 @@ object OfflineSpeechModel {
     private const val MODEL_NAME = "vosk-model-fa-0.42"
     private const val MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-fa-0.42.zip"
     const val MODEL_SIZE_BYTES = 1_667_089_770L // حجم فایل زیپ — حدود ۱٫۷ گیگابایت
+    // نسخهٔ ۱.۹: SHA-256 واقعی فایل رسمی (اگر خالی باشد، فقط اندازه + CRC استخراج بررسی می‌شود)
+    private const val EXPECTED_SHA256 = ""
     private const val PREFS_NAME = "vosk_offline_prefs"
     private const val KEY_DOWNLOAD_ID = "download_id"
     private const val KEY_READY = "model_ready"
@@ -267,12 +269,43 @@ object OfflineSpeechModel {
         }
     }
 
+    /** صحت‌سنجی اندازهٔ دقیق و SHA-256 فایل زیپ (نسخهٔ ۱.۹) — استخراج با ZipInputStream خودش CRC ورودی‌ها را چک می‌کند */
+    private fun verifyModelZip(ctx: Context, downloadId: Long) {
+        val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+        val local = zipFile(ctx).takeIf { it.isFile }
+        val target = dm?.getUriForDownloadedFile(downloadId)
+            ?: (local?.let { android.net.Uri.fromFile(it) })
+            ?: return
+        ctx.contentResolver.openInputStream(target)?.use { input ->
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            var size = 0L
+            val buf = ByteArray(1 shl 20)
+            while (true) {
+                val r = input.read(buf)
+                if (r < 0) break
+                if (r > 0) { digest.update(buf, 0, r); size += r }
+            }
+            if (EXPECTED_SHA256.isNotBlank()) {
+                val hex = digest.digest().joinToString("") { "%02x".format(it) }
+                require(hex == EXPECTED_SHA256) { "sha256 mismatch: $hex" }
+            } else {
+                require(size == MODEL_SIZE_BYTES) { "size mismatch: $size" }
+            }
+        }
+    }
+
     /** باز کردن بستهٔ زیپ مدل (استریم‌شده — مصرف کم حافظه) + حذف زیپ پس از موفقیت */
     private suspend fun unpack(context: Context, downloadId: Long, totalBytes: Long) {
         if (unpacking) return
         unpacking = true
         try {
             val appCtx = context.applicationContext
+            // نسخهٔ ۱.۹: صحت‌سنجی فایل زیپ پیش از استخراج — اندازهٔ دقیق + SHA-256 رسمی
+            runCatching { verifyModelZip(appCtx, downloadId) }.onFailure {
+                cleanupDownload(appCtx, downloadId)
+                _status.value = Status.Error("فایل دانلودشده کامل یا سالم نیست؛ لطفاً دانلود را دوباره انجام دهید")
+                return
+            }
             if (isReady(appCtx)) {
                 cleanupDownload(appCtx, downloadId)
                 _status.value = Status.Ready

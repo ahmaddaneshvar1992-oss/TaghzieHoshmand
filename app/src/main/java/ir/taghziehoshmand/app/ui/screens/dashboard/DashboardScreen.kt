@@ -240,7 +240,7 @@ fun DashboardScreen(nav: NavHostController) {
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 QuickActionCard("ثبت وعده", "🍽", { nav.navigate(Routes.FOOD) }, Modifier.weight(1f))
-                QuickActionCard("هوش مصنوعی", "✨", { nav.navigate(Routes.AI) }, Modifier.weight(1f))
+                QuickActionCard("یادآورها", "⏰", { nav.navigate("reminders") }, Modifier.weight(1f))
                 QuickActionCard("برنامه غذایی", "📋", { nav.navigate("plan") }, Modifier.weight(1f))
             }
             Spacer(Modifier.height(10.dp))

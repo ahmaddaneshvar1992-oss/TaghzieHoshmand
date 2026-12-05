@@ -44,7 +44,9 @@ import ir.taghziehoshmand.app.ui.components.PrimaryButton
 import ir.taghziehoshmand.app.ui.theme.Navy
 import ir.taghziehoshmand.app.ui.theme.Teal
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * ورود و ثبت‌نام محلی (کاملاً آفلاین).
@@ -174,8 +176,18 @@ fun AuthScreen(
                                         onDone()
                                     }
                                 } else {
-                                    val saved = container.prefs.pinFlow.first()
-                                    if (pin == saved) onDone() else error = "رمز اشتباه است"
+                                    // نسخهٔ ۱.۹: قفل زمانی پس از ۵ تلاش ناموفق + تأیید هش PBKDF2
+                                    val lockUntil = container.prefs.pinLockUntilFlow.first()
+                                    if (lockUntil > System.currentTimeMillis()) {
+                                        val mins = ((lockUntil - System.currentTimeMillis()) / 60_000L) + 1
+                                        error = "پس از تلاش‌های ناموفق، ورود موقتاً قفل شده؛ حدود $mins دقیقهٔ دیگر تلاش کنید"
+                                    } else {
+                                        val ok = withContext(Dispatchers.IO) { container.prefs.verifyPin(pin) }
+                                        if (ok) onDone() else {
+                                            container.prefs.recordPinFailure()
+                                            error = "رمز اشتباه است؛ پس از ۵ تلاش ناموفق، ورود ۵ دقیقه قفل می‌شود"
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -222,6 +222,8 @@ class ExportManager(
             } ?: return false
             val data = json.decodeFromString(BackupData.serializer(), text)
             val dbx = db
+            // نسخهٔ ۱.۹: همهٔ پاک‌سازی‌ها و درج‌ها در یک تراکنش — فایل خراب/ناقص هیچ داده‌ای را خالی نمی‌کند
+            androidx.room.withTransaction(dbx) {
             // پاک‌سازی جدول‌های داده — بازیابی بدون تکرار، حتی اگر چند بار اجرا شود
             dbx.mealDao().clearAll()
             dbx.waterDao().clearAll()
@@ -244,6 +246,11 @@ class ExportManager(
             }
             dbx.planDao().insertAll(data.plan.map { ir.taghziehoshmand.app.data.model.PlanItem(dayId = it.dayId, mealType = it.mealType, name = it.name, grams = it.grams, kcal = it.kcal, protein = it.protein, carb = it.carb, fat = it.fat, done = it.done) })
             data.reminders.forEach { dbx.reminderDao().insert(ir.taghziehoshmand.app.data.model.Reminder(type = it.type, title = it.title, hour = it.hour, minute = it.minute, enabled = it.enabled, daysMask = it.daysMask)) }
+            }
+            // نسخهٔ ۱.۹: عکس‌هایی که فایل‌شان در این دستگاه نیست پاک می‌شوند تا گالری خالی‌نما نشود
+            runCatching {
+                dbx.photoDao().all().first().forEach { pp -> if (!java.io.File(pp.filePath).exists()) dbx.photoDao().delete(pp.id) }
+            }
             // پروفایل و تنظیمات — بکاپ‌های نسخه‌های قدیمی بدون این فیلدها هستند و رد می‌شوند
             data.profile?.let { p -> runCatching { prefs.saveProfile(json.decodeFromString<UserProfile>(p)) } }
             data.settings?.let { s -> runCatching { prefs.saveSettings(json.decodeFromString<Settings>(s)) } }

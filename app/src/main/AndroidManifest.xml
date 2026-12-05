@@ -13,6 +13,10 @@
     <!-- ثبت صوتی غذا (نسخه ۱.۵) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- نسخهٔ ۱.۹: حذف مجوزهای تزریق‌شدهٔ کتابخانه‌ها که استفاده نمی‌شوند -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" tools:node="remove" />
+
     <!-- مجوزهای Health Connect (نوشتن داده‌ها) -->
     <uses-permission android:name="android.permission.health.WRITE_WEIGHT" />
     <uses-permission android:name="android.permission.health.WRITE_HYDRATION" />
@@ -71,6 +75,15 @@
                 android:name="android.health.connect.permission.SHOW_PERMISSIONS_RATIONALE"
                 android:resource="@string/health_privacy_desc" />
         </activity-alias>
+
+        <!-- توضیح مجوزهای Health Connect برای اندروید ۱۳ و پایین‌تر (نسخهٔ ۱.۹) -->
+        <activity
+            android:name=".HealthRationaleActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+        </activity>
 
         <receiver android:name=".service.ReminderReceiver" android:exported="false" />
         <receiver android:name=".service.WaterQuickAddReceiver" android:exported="false" />

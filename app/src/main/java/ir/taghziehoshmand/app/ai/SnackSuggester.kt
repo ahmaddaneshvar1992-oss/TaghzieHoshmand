@@ -101,4 +101,20 @@ object SnackSuggester {
         }
         return head + "\n\n" + body + tail
     }
+
+    /** جایگزین‌های سبک‌تر از پایگاه داده (نسخهٔ ۱.۹) — کاملاً آفلاین و عددی */
+    suspend fun lowerCalorieAlternatives(pool: List<Food>, food: Food, limit: Int = 5): List<Food> {
+        val maxKcal = food.kcal100 * 0.75
+        return pool.filter {
+            it.id != food.id && it.kcal100 < maxKcal && it.kcal100 > 20 &&
+                (it.category == food.category || similarCategory(it.category, food.category))
+        }.sortedBy { kotlin.math.abs(it.kcal100 - food.kcal100 * 0.55) }.take(limit)
+    }
+
+    private fun similarCategory(a: String, b: String): Boolean = when (setOf(a, b)) {
+        setOf("غذاهای ایرانی", "سوپ و خورش"), setOf("غذاهای ایرانی", "غلات و نشاسته"),
+        setOf("گوشت و پروتئین", "غذاهای دریایی"), setOf("فست‌فود", "غذاهای بین‌المللی"),
+        setOf("میوه‌ها", "شیرینی و تنقلات"), setOf("لبنیات", "نوشیدنی‌ها") -> true
+        else -> a == b
+    }
 }

@@ -3,6 +3,8 @@ package ir.taghziehoshmand.app.data.prefs
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import ir.taghziehoshmand.app.core.ActivityLevel
@@ -12,6 +14,7 @@ import ir.taghziehoshmand.app.core.HealthCalc
 import ir.taghziehoshmand.app.core.HealthResults
 import ir.taghziehoshmand.app.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -57,47 +60,10 @@ data class UserProfile(
         ) else results()
 }
 
-/** تنظیمات برنامه و هوش مصنوعی */
-@Serializable
-data class AiConfig(
-    val baseUrl: String = "",
-    val apiKey: String = "",
-    val model: String = ""
-) {
-    val ready: Boolean get() = baseUrl.startsWith("http") && apiKey.isNotBlank() && model.isNotBlank()
-
-    /**
-     * پیکربندی مؤثر: اگر کاربر سرویس خودش را تنظیم نکرده باشد، سرویس ابری
-     * پیش‌فرضِ رایگان (بدون نیاز به کلید واقعی) استفاده می‌شود تا حالت آنلاین
-     * از همان ابتدا کار کند. هنگام قطع اینترنت، خودکار موتور آفلاین جایگزین می‌شود.
-     */
-    fun effective(): AiConfig = if (ready) this else AiConfig(
-        baseUrl = baseUrl.ifBlank { DEFAULT_BASE_URL },
-        apiKey = apiKey.ifBlank { DEFAULT_KEY },
-        model = model.ifBlank { DEFAULT_MODEL }
-    )
-
-    /** آیا کاربر سرویس اختصاصی خودش را تنظیم کرده؟ */
-    val isCustom: Boolean get() = ready
-
-    companion object {
-        /** سرویس ابری پیش‌فرض رایگان و سازگار با OpenAI (پاسخ فارسی) */
-        const val DEFAULT_BASE_URL = "https://text.pollinations.ai/v1"
-        const val DEFAULT_KEY = "pollinations" // سرویس بدون کلید است؛ مقدار فقط برای اعتبارسنجی فرم
-        const val DEFAULT_MODEL = "openai"
-        val DEFAULT = AiConfig(DEFAULT_BASE_URL, DEFAULT_KEY, DEFAULT_MODEL)
-    }
-}
-
 @Serializable
 data class Settings(
     val darkMode: ThemeMode = ThemeMode.SYSTEM,
-    val ai: AiConfig = AiConfig(),
     val autoWaterReminder: Boolean = true,
-    /** سوئیچ خودکار: true = با اینترنت پاسخ ابری، بدون اینترنت پاسخ آفلاین */
-    val aiOnline: Boolean = true,
-    /** حافظه بلندمدت چت‌بات — نکات کلیدی که AI درباره کاربر یاد گرفته (نسخه ۱.۵) */
-    val aiMemory: String = "",
     /** حالت رمضان — پنجره غذایی افطار تا سحر و توزیع آب (نسخه ۱.۵) */
     val ramadanMode: Boolean = false,
     /** ساعت سحر به‌صورت دقیقه از نیمه‌شب (پیش‌فرض ۰۴:۳۰) */
@@ -133,6 +99,8 @@ class UserPrefs(private val context: Context) {
         val SETTINGS = stringPreferencesKey("settings_json")
         val ONBOARDED = booleanPreferencesKey("onboarded")
         val PIN = stringPreferencesKey("pin")
+        val PIN_FAILS = intPreferencesKey("pin_fails")
+        val PIN_LOCK_UNTIL = longPreferencesKey("pin_lock_until")
         val HC_SYNC = booleanPreferencesKey("hc_sync_enabled")
     }
 
@@ -149,6 +117,8 @@ class UserPrefs(private val context: Context) {
     val onboardedFlow: Flow<Boolean> = context.dataStore.data.map { p -> p[K.ONBOARDED] ?: false }
 
     val pinFlow: Flow<String?> = context.dataStore.data.map { p -> p[K.PIN] }
+    /** تا کی ورود با رمز قفل است (epoch ms) — نسخهٔ ۱.۹ */
+    val pinLockUntilFlow: Flow<Long> = context.dataStore.data.map { p -> p[K.PIN_LOCK_UNTIL] ?: 0L }
 
     val hcSyncFlow: Flow<Boolean> = context.dataStore.data.map { p -> p[K.HC_SYNC] ?: false }
 
@@ -164,10 +134,45 @@ class UserPrefs(private val context: Context) {
         context.dataStore.edit { it[K.ONBOARDED] = v }
     }
 
+    /** نسخهٔ ۱.۹: رمز هرگز خام ذخیره نمی‌شود — PBKDF2-HmacSHA256 با salt تصادفی */
     suspend fun setPin(pin: String?) {
         context.dataStore.edit {
-            if (pin.isNullOrBlank()) it.remove(K.PIN) else it[K.PIN] = pin
+            if (pin.isNullOrBlank()) {
+                it.remove(K.PIN)
+                it.remove(K.PIN_FAILS)
+                it.remove(K.PIN_LOCK_UNTIL)
+            } else {
+                it[K.PIN] = ir.taghziehoshmand.app.core.PinSecurity.hash(pin)
+            }
         }
+    }
+
+    /** تأیید رمز — مقدارهای قدیمی (۴ رقم خام) درست تشخیص و پس از ورود موفق خاموشانه هش می‌شوند */
+    suspend fun verifyPin(pin: String): Boolean {
+        val stored = pinFlow.first()
+        if (stored == null) return false
+        if (!ir.taghziehoshmand.app.core.PinSecurity.verify(pin, stored)) return false
+        if (ir.taghziehoshmand.app.core.PinSecurity.isLegacy(stored)) {
+            context.dataStore.edit { it[K.PIN] = ir.taghziehoshmand.app.core.PinSecurity.hash(pin) }
+        }
+        context.dataStore.edit { it.remove(K.PIN_FAILS); it.remove(K.PIN_LOCK_UNTIL) }
+        return true
+    }
+
+    /** ثبت تلاش ناموفق — پس از ۵ تلاش، ۵ دقیقه قفل زمانی؛ تا زمان قفل برمی‌گرداند (۰ = قفل نیست) */
+    suspend fun recordPinFailure(): Long {
+        var lockUntil = 0L
+        context.dataStore.edit {
+            val fails = (it[K.PIN_FAILS] ?: 0) + 1
+            if (fails >= 5) {
+                lockUntil = System.currentTimeMillis() + 5 * 60_000L
+                it[K.PIN_LOCK_UNTIL] = lockUntil
+                it[K.PIN_FAILS] = 0
+            } else {
+                it[K.PIN_FAILS] = fails
+            }
+        }
+        return lockUntil
     }
 
     suspend fun setHcSync(v: Boolean) {

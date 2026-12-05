@@ -23,14 +23,14 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
 
-      - name: Build debug APK (امضای ثابت taghzie)
-        run: ./gradlew :app:assembleDebug --stacktrace
+      - name: Build release APK (R8 + shrinkResources — امضای ثابت taghzie)
+        run: ./gradlew :app:assembleRelease --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TaghzieHoshmand-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: TaghzieHoshmand-release-apk
+          path: app/build/outputs/apk/release/*.apk
 
       # انتشار خودکار: نام فایل از versionName خوانده می‌شود (بدون نیاز به ویرایش workflow)
       - name: Resolve version
@@ -40,9 +40,9 @@ jobs:
       - name: Rename APKs (per-ABI + universal)
         run: |
           mkdir -p dist
-          for f in app/build/outputs/apk/debug/*.apk; do
+          for f in app/build/outputs/apk/release/*.apk; do
             base=$(basename "$f" .apk)
-            abi=${base#app-}; abi=${abi%-debug}
+            abi=${base#app-}; abi=${abi%-release}
             cp "$f" "dist/TaghzieHoshmand-v${VER}-${abi}.apk"
           done
           ls -la dist
@@ -54,10 +54,10 @@ jobs:
           name: نسخه ${{ env.VER }} — تغذیه هوشمند
           body: |
             **کدام فایل را نصب کنم؟**
-            - گوشی‌های معمولی امروزی (اندروید ۶۴بیتی): فایل **arm64-v8a** — حجم تقریباً نصفِ قبلی
+            - گوشی‌های معمولی امروزی (اندروید ۶۴بیتی): فایل **arm64-v8a** — سبک‌ترین
             - گوشی قدیمی ۳۲بیتی: فایل **armeabi-v7a**
             - مطمئن نیستید؟ فایل **universal** (سازگار با همهٔ گوشی‌ها، حجم کامل)
 
-            همهٔ فایل‌ها با همان کلید ثابت taghzie امضا شده‌اند — نصب مستقیم روی نسخهٔ قبلی بدون حذف.
+            از نسخهٔ ۱.۹ همهٔ فایل‌ها **Release رسمی با R8** هستند (بدون حالت debuggable، کد کوچک‌شده) و با کلید ثابت taghzie امضا شده‌اند — نصب مستقیم روی نسخهٔ قبلی بدون حذف.
           files: dist/TaghzieHoshmand-v*.apk
           overwrite_files: true

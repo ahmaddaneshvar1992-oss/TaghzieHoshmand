@@ -5,7 +5,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import androidx.core.content.getSystemService
-import ir.taghziehoshmand.app.ai.AiEngine
 import ir.taghziehoshmand.app.data.db.AppDatabase
 import ir.taghziehoshmand.app.data.prefs.UserPrefs
 import ir.taghziehoshmand.app.data.repo.FoodCatalog
@@ -32,16 +31,10 @@ class AppContainer(context: Context) {
     val exerciseDao get() = db.exerciseDao()
     val weightDao get() = db.weightDao()
     val photoDao get() = db.photoDao()
-    val chatDao get() = db.chatDao()
     val planDao get() = db.planDao()
     val reminderDao get() = db.reminderDao()
     val stepDao get() = db.stepDao()
 
-    val ai: AiEngine by lazy {
-        AiEngine(context, prefs, connectivity, chatDao, mealDao, weightDao, exerciseDao, foodDao, waterDao, stepDao, appScope)
-    }
-    /** مشاهده‌گر زنده اتصال اینترنت — برای سوئیچ خودکار آنلاین/آفلاین هوش مصنوعی */
-    val connectivity by lazy { ir.taghziehoshmand.app.core.ConnectivityObserver(context) }
     val export: ExportManager by lazy { ExportManager(context, db, prefs) }
     val healthConnect: HealthConnectSync by lazy { HealthConnectSync(context, db, prefs) }
     val reminders: ReminderScheduler by lazy { ReminderScheduler(context, reminderDao) }
@@ -49,6 +42,14 @@ class AppContainer(context: Context) {
     init {
         appScope.launch { catalog.seedFoods(foodDao) }
         appScope.launch { reminders.rescheduleAll() }
+        // نسخهٔ ۱.۹: پاکسازی ردیف‌های عکس‌هایی که فایل‌شان دیگر روی گوشی نیست (پس از ریستور/انتقال دستگاه)
+        appScope.launch {
+            runCatching {
+                photoDao.all().first().forEach { p ->
+                    if (!java.io.File(p.filePath).exists()) photoDao.delete(p.id)
+                }
+            }
+        }
     }
 }
 

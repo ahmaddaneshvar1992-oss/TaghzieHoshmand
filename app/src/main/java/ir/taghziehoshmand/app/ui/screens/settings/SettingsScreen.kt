@@ -58,7 +58,6 @@ import ir.taghziehoshmand.app.TaghzieApp
 import ir.taghziehoshmand.app.ai.OfflineSpeechModel
 import ir.taghziehoshmand.app.core.DayUtil
 import ir.taghziehoshmand.app.core.Fa
-import ir.taghziehoshmand.app.data.prefs.AiConfig
 import ir.taghziehoshmand.app.data.prefs.Settings
 import ir.taghziehoshmand.app.ui.components.CurvedHeader
 import ir.taghziehoshmand.app.ui.components.PrimaryButton
@@ -70,7 +69,7 @@ import ir.taghziehoshmand.app.ui.theme.Teal
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** تنظیمات: ظاهر، هوش مصنوعی، موتور گفتار آفلاین، خروجی گزارش، پشتیبان‌گیری، Health Connect */
+/** تنظیمات: ظاهر، موتور گفتار آفلاین، خروجی گزارش، پشتیبان‌گیری، Health Connect */
 @Composable
 fun SettingsScreen(nav: NavHostController) {
     val context = LocalContext.current
@@ -79,10 +78,6 @@ fun SettingsScreen(nav: NavHostController) {
 
     val settings by container.prefs.settingsFlow.collectAsState(initial = Settings())
     val hcSync by container.prefs.hcSyncFlow.collectAsState(initial = false)
-    val isOnline by container.connectivity.online.collectAsState()
-    var baseUrl by remember(settings.ai.baseUrl) { mutableStateOf(settings.ai.baseUrl) }
-    var apiKey by remember(settings.ai.apiKey) { mutableStateOf(settings.ai.apiKey) }
-    var model by remember(settings.ai.model) { mutableStateOf(settings.ai.model) }
     var toast by remember { mutableStateOf<String?>(null) }
     var suhoorText by remember(settings.suhoorMinute) { mutableStateOf(settings.suhoorLabel()) }
     var iftarText by remember(settings.iftarMinute) { mutableStateOf(settings.iftarLabel()) }
@@ -191,7 +186,7 @@ fun SettingsScreen(nav: NavHostController) {
                         Column(Modifier.weight(1f)) {
                             Text("فعال‌سازی حالت رمضان", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                             Text(
-                                "پنجره غذایی افطار تا سحر؛ چت‌بات، پیشنهادها و توزیع آب با روزه‌داری هماهنگ می‌شود",
+                                "پنجره غذایی افطار تا سحر؛ پیشنهادها و توزیع آب با روزه‌داری هماهنگ می‌شود",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -369,106 +364,6 @@ fun SettingsScreen(nav: NavHostController) {
 
             Spacer(Modifier.height(16.dp))
 
-            // هوش مصنوعی — سوئیچ خودکار آنلاین/آفلاین
-            SectionTitle("هوش مصنوعی (آنلاین + آفلاین)")
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.padding(14.dp)) {
-                    Text(
-                        "چت‌بات هوشمند است: با اتصال اینترنت پاسخ را از سرویس ابری می‌گیرد و با قطع اینترنت، خودکار و بدون تاخیر به پایگاه دانش داخلی سوئیچ می‌کند. سرویس ابری پیش‌فرض رایگان از همان ابتدا فعال است.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    // وضعیت زنده اتصال + سوئیچ حالت خودکار
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                if (isOnline) "🟢 اینترنت متصل است — پاسخ ابری" else "🔴 اینترنت متصل نیست — پاسخ آفلاین",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                if (settings.aiOnline) "سوئیچ خودکار فعال: قطع اینترنت → پاسخ آفلاین فوری"
-                                else "همیشه آفلاین: پاسخ فقط از پایگاه دانش داخلی",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = settings.aiOnline,
-                            onCheckedChange = { on ->
-                                scope.launch { container.prefs.saveSettings(settings.copy(aiOnline = on)) }
-                                toast = if (on) "حالت خودکار آنلاین/آفلاین فعال شد ✅" else "حالت همیشه‌آفلاین فعال شد"
-                            },
-                            colors = SwitchDefaults.colors(checkedTrackColor = Teal)
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "در صورت تمایل سرویس خودتان را وارد کنید (سازگار با OpenAI — مثل OpenAI، OpenRouter یا Groq). فیلدهای خالی یعنی استفاده از سرویس پیش‌فرض رایگان.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    androidx.compose.material3.OutlinedTextField(
-                        value = baseUrl,
-                        onValueChange = { baseUrl = it },
-                        label = { Text("آدرس پایه API (خالی = سرویس پیش‌فرض رایگان)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    androidx.compose.material3.OutlinedTextField(
-                        value = apiKey,
-                        onValueChange = { apiKey = it },
-                        label = { Text("کلید API (برای سرویس پیش‌فرض لازم نیست)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        visualTransformation = PasswordVisualTransformation(),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    androidx.compose.material3.OutlinedTextField(
-                        value = model,
-                        onValueChange = { model = it },
-                        label = { Text("نام مدل (خالی = مدل پیش‌فرض)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    PrimaryButton(
-                        text = "ذخیره سرویس اختصاصی",
-                        emoji = "🤖",
-                        container = Navy,
-                        onClick = {
-                            scope.launch {
-                                container.prefs.saveSettings(settings.copy(ai = AiConfig(baseUrl.trim(), apiKey.trim(), model.trim())))
-                                toast = "سرویس اختصاصی ذخیره شد ✅ (سوئیچ خودکار همچنان برقرار است)"
-                            }
-                        }
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "♻️ بازنشانی به سرویس پیش‌فرض رایگان",
-                        color = Teal,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clickable {
-                                scope.launch {
-                                    container.prefs.saveSettings(settings.copy(ai = AiConfig("", "", "")))
-                                    baseUrl = ""; apiKey = ""; model = ""
-                                    toast = "سرویس پیش‌فرض رایگان بازیابی شد ✅"
-                                }
-                            }
-                            .padding(vertical = 4.dp)
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
             // موتور گفتار آفلاین فارسی (نسخهٔ ۱.۵.۳) — مدل اختیاری Vosk
             SectionTitle("موتور گفتار آفلاین فارسی 🎙")
             SpeechModelCard()
@@ -624,7 +519,7 @@ fun SettingsScreen(nav: NavHostController) {
                 Column(Modifier.padding(14.dp)) {
                     Text("درباره «تغذیه هوشمند»", fontWeight = FontWeight.Bold, color = Navy)
                     Spacer(Modifier.height(6.dp))
-                    Text("نسخه ${Fa.num("1.8.0")} — کاملاً فارسی و آفلاین. داده‌ها فقط روی گوشی شما ذخیره می‌شوند. جدید در این نسخه: حذف «مدل هوشمند روی دستگاه» — اپ حدود ۲۶ مگابایت سبک‌تر شد و تنظیمات ساده‌تر؛ چت در حالت آفلاین از پایگاه دانش داخلی و با اینترنت از سرویس ابری پاسخ می‌دهد (پاسخ آنلاین تغییری نکرده است). موتور گفتار آفلاین فارسی (Vosk) جدا از این مدل بود و سر جایش است. قابلیت‌های نسخهٔ قبل: دانلود با انتخاب خودکار سریع‌ترین سرور، نصب سبک‌تر با فایل مخصوص معماری گوشی، یادآور هوشمند وعده بر اساس ساعت‌های واقعی غذاخوردن، و ویجت حلقه‌ای آب و بودجهٔ کالری با ثبت سریع.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("نسخه ${Fa.num("1.9.0")} — کاملاً فارسی و آفلاین. داده‌ها فقط روی گوشی شما ذخیره می‌شوند و به هیچ سروری ارسال نمی‌شوند. جدید در این نسخه: حذف کامل چت‌بات ابری برای حفظ حریم خصوصی (هیچ دادهٔ سلامت از گوشی خارج نمی‌شود)، بیلد رسمی Release با کوچک‌سازی R8 (سریع‌تر و امن‌تر)، رمز با هش امن و قفل خودکار پس از تلاش‌های ناموفق، پشتیبان‌گیری شامل عکس‌های پیشرفت، و توضیح مجوزهای Health Connect در اندروید ۱۲ و ۱۳. قابلیت‌های قبلی: یادآور هوشمند وعده، ویجت حلقه‌ای آب و کالری، گزارش PDF و Excel پزشکی، موتور گفتار آفلاین فارسی.", )
                 }
             }
 

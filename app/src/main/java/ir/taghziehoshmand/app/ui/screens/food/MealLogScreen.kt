@@ -481,13 +481,6 @@ fun MealLogScreen(nav: NavHostController) {
             }
             Spacer(Modifier.height(8.dp))
             PrimaryButton(
-                text = "تحلیل عکس غذا با هوش مصنوعی",
-                emoji = "📸",
-                container = ir.taghziehoshmand.app.ui.theme.Navy,
-                onClick = { nav.navigate(ir.taghziehoshmand.app.ui.Routes.AI) }
-            )
-            Spacer(Modifier.height(8.dp))
-            PrimaryButton(
                 text = when (voiceState) {
                     "preparing" -> "در حال آماده‌سازی موتور گفتار آفلاین…"
                     "listening" -> "در حال شنیدن… برای پایان گفتار بزنید"

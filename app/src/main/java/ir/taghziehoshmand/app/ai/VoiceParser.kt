@@ -11,6 +11,16 @@ import ir.taghziehoshmand.app.data.model.Food
  * واژه‌های رایج حجم (بشقاب، کف دست، قاشق، لیوان، تکه، حبه، سیخ…) یا تعداد
  * تخمین زده می‌شود. هیچ وابستگی شبکه‌ای ندارد.
  */
+/** یک غذای پارس‌شده از جملهٔ صوتی/متنی (از نسخهٔ ۱.۹ اینجا تعریف می‌شود) */
+data class ParsedFood(
+    val name: String,
+    val grams: Double,
+    val kcal: Double,
+    val protein: Double,
+    val carb: Double,
+    val fat: Double
+)
+
 object VoiceParser {
 
     /** نرمال‌سازی: حروف عربی→فارسی، نیم‌فاصله→فاصله، فشردگی فاصله‌ها */

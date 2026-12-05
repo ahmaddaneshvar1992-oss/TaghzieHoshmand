@@ -1,5 +1,52 @@
 # وضعیت ساخت ✅
 
+## نسخهٔ ۱.۹.۰ — رفع یافته‌های بازبینی امنیتی + Release واقعی
+
+**APK ساخته و منتشر شد ✅** — `versionCode=17`، `versionName=1.9.0` (امضای ثابت `taghzie` — نصب مستقیم روی نسخهٔ قبلی)
+
+فایل‌های نصبی — کدام فایل را نصب کنم؟
+- `TaghzieHoshmand-v1.9.0-arm64-v8a.apk` — گوشی‌های معمولی امروزی (۶۴بیتی) — سبک‌ترین
+- `TaghzieHoshmand-v1.9.0-armeabi-v7a.apk` — گوشی‌های قدیمی ۳۲بیتی
+- `TaghzieHoshmand-v1.9.0-universal.apk` — سازگار با همهٔ گوشی‌ها
+
+### ۱) بیلد Release واقعی (رفع APK ناقص)
+- ❌ مشکل: فایل‌های پیشین خروجی `assembleDebug` بودند — `debuggable=true`، بدون کوچک‌سازی با `classes.dex` حدود ۳۵ مگابایت، `PreviewActivity` مربوط به ابزار Compose در مانیفست باز، و خواندن دیتابیس با `adb run-as` ممکن بود.
+- ✅ رفع: CI حالا `assembleRelease` می‌سازد؛ buildType release با **R8 (`isMinifyEnabled=true`) + `shrinkResources`**؛ ui-tooling فقط `debugImplementation` بود و در Release کلاً حضور ندارد؛ امضای ثابت taghzie حفظ شد.
+
+### ۲) حذف کامل چت‌بات ابری (حریم خصوصی)
+- ❌ مشکل: پرامپت شامل وضعیت سلامت روزانهٔ کاربر به text.pollinations.ai می‌رفت، عکس غذا آپلود می‌شد و حافظهٔ چت هم ساخته می‌شد.
+- ✅ رفع: کل قابلیت چت حذف شد (تب «هوش مصنوعی»، چت، تحلیل هفته، پیشنهاد آنلاین). **حالا هیچ داده‌ای از گوشی خارج نمی‌شود** — تنها ترافیک شبکه باقی‌مانده جستجوی غذای OpenFoodFacts (فقط نام محصول) و دانلودهای اختیاری مدل گفتار است. ثبت وعده صوتی و جایگزین‌های کم‌کالری اکنون کاملاً آفلاین‌اند (منطق به `VoiceParser`/`SnackSuggester` منتقل شد).
+- کلید API دیگر در هیچ‌جای برنامه ذخیره نمی‌شود (کل فیلد حذف شد) و مشکل «URL بدون https» نیز با حذف پیکربندی سرویس مصنوعی است.
+
+### ۳) رمز (PIN) — هش امن + قفل تلاش
+- ❌ مشکل: PIN چهاررقمی خام در DataStore ذخیره و مقایسه می‌شد؛ هیچ محدودیت تلاشی وجود نداشت.
+- ✅ رفع: `core/PinSecurity.kt` — **PBKDF2-HmacSHA256 با ۱۲۰هزار تکرار و salt تصادفی ۱۶ بایتی**؛ رمزهای قدیمی با نخستین ورود موفق خاموشانه به هش مهاجرت می‌شوند؛ پس از **۵ تلاش ناموفق، ورود ۵ دقیقه قفل** می‌شود (با پیام زمان باقی‌مانده)؛ مقایسهٔ هش زمان-ثابت است.
+
+### ۴) مانیفست و Health Connect
+- ✅ `FOREGROUND_SERVICE` و `USE_FINGERPRINT` (تزریق‌شده از کتابخانه‌ها و بی‌استفاده) با `tools:node="remove"` حذف شدند.
+- ✅ برای اندروید ۱۳ و پایین‌تر، `HealthRationaleActivity` با فیلتر `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE` اضافه شد (قبلاً فقط alias اندروید ۱۴ بود).
+- ✅ یادآورها از قبل `canScheduleExactAlarms()` را چک می‌کردند (تأیید شد؛ خط ۸۴ `Reminders.kt`) — بدون تغییر.
+- ✅ `SCHEDULE_EXACT_ALARM` حفظ شد چون دقیقاً همان‌جا با مسیر جایگزین `alarm.set` استفاده می‌شود.
+
+### ۵) پشتیبان‌گیری
+- ✅ `photos/` به `backup_rules.xml` و `data_extraction_rules.xml` (cloud-backup و device-transfer) اضافه شد — عکس‌های پیشرفت هم به بکاپ ابری/انتقال دستگاه می‌روند.
+- ✅ `restoreFrom` حالا همهٔ DELETE/INSERTها را در **یک تراکنش Room** انجام می‌دهد — فایل خراب دیگر داده‌ها را خالی نمی‌کند.
+- ✅ پس از ریستور و در هر شروع برنامه، ردیف‌های عکسِ بدون فایل پاک می‌شوند تا گالری خالی‌نما نشود.
+- تصمیم آگاهانه: دیتابیس سلامت در بکاپ ابری گوگل (حساب خود کاربر) باقی می‌ماند — برای بازیابی پس از مفقودی گوشی؛ مکانیزم قفل و هش رمز ریسک آن را کم می‌کند.
+
+### ۶) مدل گفتار آفلاین (Vosk)
+- ✅ پیش از استخراج، **اندازهٔ دقیق فایل + SHA-256 رسمی** بررسی می‌شود؛ خود استخراج با ZipInputStream و CRC هر ورودی سلامت فایل را تضمین می‌کند. فایل ناقص پیام خطای فارسی + «تلاش دوباره» می‌گیرد.
+
+### تغییرات فنی
+- حذف فایل‌ها: `ai/AiEngine.kt`، `ai/Prompts.kt`، `ai/OfflineExpert.kt`، `ai/WeekAnalyzer.kt`، `ui/screens/ai/AiChatScreen.kt`، `ai/OfflineFoodVision.kt` (+ مدل و لیبل MobileNet)، `core/ConnectivityObserver.kt`
+- انتقال منطق: `ParsedFood` → `VoiceParser.kt`؛ `lowerCalorieAlternatives`/`similarCategory` → `SnackSuggester.kt`
+- `app/build.gradle.kts`: R8+shrinkResources در release، حذف tensorflow-lite، `versionCode=17`
+- `.github/workflows/build.yml`: `assembleRelease`
+- فایل‌های جدید: `core/PinSecurity.kt`، `HealthRationaleActivity.kt`، `proguard-rules.pro`
+- جدول `photos` و `chat` در دیتابیس بدون تغییر ماند (بدون نیاز به migration؛ داده‌های چت قدیمی فقط خوانده نمی‌شوند)
+
+---
+
 ## نسخهٔ ۱.۸.۰ — حذف «مدل هوشمند روی دستگاه» (سبک‌سازی)
 
 **APK ساخته و منتشر شد ✅** — `versionCode=16`، `versionName=1.8.0` (امضای ثابت `taghzie` — نصب مستقیم روی نسخهٔ قبلی بدون حذف)

@@ -26,8 +26,8 @@ android {
         applicationId = "ir.taghziehoshmand.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "1.8.0"
+        versionCode = 17
+        versionName = "1.9.0"
         resourceConfigurations += listOf("fa")
         vectorDrawables { useSupportLibrary = true }
         // کتابخانهٔ اجرای مدل هوشمند فقط برای CPUهای واقعی موبایل (کنترل حجم APK) — نسخهٔ ۱.۵.۳
@@ -58,7 +58,9 @@ android {
     buildTypes {
         debug { signingConfig = signingConfigs.getByName("appKey") }
         release {
-            isMinifyEnabled = false
+            // نسخهٔ ۱.۹: بیلد Release واقعی — R8 + فشرده‌سازی منابع (رفع debuggable و dex ۳۵ مگابایتی)
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("appKey")
         }
@@ -119,13 +121,8 @@ dependencies {
     // همگام‌سازی با Health Connect (جایگزین مدرن Google Fit)
     implementation("androidx.health.connect:connect-client:1.1.0-alpha07")
 
-    // تشخیص آفلاین غذا با موتور بینایی روی دستگاه (نسخه ۱.۵)
-    implementation("org.tensorflow:tensorflow-lite:2.14.0")
-
     // قفل اثر انگشت (BiometricPrompt) — نسخه ۱.۵.۱
     implementation("androidx.biometric:biometric:1.1.0")
-
-    // اجرای مدل زبانی پیشرفته روی دستگاه (Qwen2.5 — دانلود اختیاری ~۱٫۶ گیگابایت) — نسخهٔ ۱.۵.۳
 
     // موتور تشخیص گفتار کاملاً آفلاین فارسی (Vosk — مدل اختیاری ~۱٫۷ گیگابایت) — نسخهٔ ۱.۵.۳
     implementation("com.alphacephei:vosk-android:0.3.47")

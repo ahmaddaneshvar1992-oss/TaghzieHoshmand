@@ -57,7 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import ir.taghziehoshmand.app.TaghzieApp
-import ir.taghziehoshmand.app.ai.AiEngine
+import ir.taghziehoshmand.app.ai.SnackSuggester
 import ir.taghziehoshmand.app.core.DayUtil
 import ir.taghziehoshmand.app.core.Fa
 import ir.taghziehoshmand.app.data.model.Food
@@ -289,7 +289,7 @@ fun FoodSearchScreen(nav: NavHostController, mealType: Int) {
             },
             onAlternatives = { f ->
                 scope.launch {
-                    alternatives = container.ai.lowerCalorieAlternatives(f)
+                    alternatives = SnackSuggester.lowerCalorieAlternatives(container.foodDao.pool(), f)
                 }
             },
             alternatives = alternatives,
