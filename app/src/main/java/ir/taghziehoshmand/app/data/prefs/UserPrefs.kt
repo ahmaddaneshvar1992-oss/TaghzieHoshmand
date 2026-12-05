@@ -60,6 +60,35 @@ data class UserProfile(
         ) else results()
 }
 
+/** پیکربندی سرویس ابری هوش مصنوعی (اختیاری) — پیش‌فرض: سرویس رایگان سازگار با OpenAI.
+ *  نسخهٔ ۱.۱۰: فقط https پذیرفته می‌شود (رفع یافتهٔ بازبینی)؛ کلید API در این کلاس نگه‌داری
+ *  نمی‌شود و با Android Keystore رمزنگاری می‌شود (فقط برای مهاجرت از نسخه‌های قدیمی خوانده می‌شود). */
+@Serializable
+data class AiConfig(
+    val baseUrl: String = "",
+    val apiKey: String = "",   // پس از مهاجرت به Keystore همیشه خالی
+    val model: String = ""
+) {
+    val ready: Boolean get() = baseUrl.startsWith("https://") && apiKey.isNotBlank() && model.isNotBlank()
+
+    /** پیکربندی مؤثر: اگر کاربر سرویس خودش را تنظیم نکرده باشد، سرویس ابری رایگان پیش‌فرض استفاده می‌شود */
+    fun effective(): AiConfig = if (ready) this else AiConfig(
+        baseUrl = baseUrl.ifBlank { DEFAULT_BASE_URL },
+        apiKey = apiKey.ifBlank { DEFAULT_KEY },
+        model = model.ifBlank { DEFAULT_MODEL }
+    )
+
+    val isCustom: Boolean get() = ready
+
+    companion object {
+        /** سرویس ابری پیش‌فرض رایگان و سازگار با OpenAI (پاسخ فارسی) */
+        const val DEFAULT_BASE_URL = "https://text.pollinations.ai/v1"
+        const val DEFAULT_KEY = "pollinations" // سرویس بدون کلید است؛ مقدار فقط برای اعتبارسنجی
+        const val DEFAULT_MODEL = "openai"
+        val DEFAULT = AiConfig(DEFAULT_BASE_URL, DEFAULT_KEY, DEFAULT_MODEL)
+    }
+}
+
 @Serializable
 data class Settings(
     val darkMode: ThemeMode = ThemeMode.SYSTEM,
@@ -77,7 +106,11 @@ data class Settings(
     /** یادآور دوره‌ای نوتیفیکیشن هر ۲ ساعت برای ثبت غذا و آب (نسخه ۱.۵.۱) */
     val periodicReminder: Boolean = false,
     /** یادآور هوشمند وعده — ساعت‌های واقعی غذاخوردن کاربر یاد گرفته می‌شود (نسخه ۱.۷) */
-    val smartMealReminder: Boolean = false
+    val smartMealReminder: Boolean = false,
+    /** رضایت هوش مصنوعی (نسخهٔ ۱.۱۰): "online" = ابری مجاز، "offline" = فقط پایگاه دانش داخلی، "" = هنوز پرسیده نشده */
+    val aiConsent: String = "",
+    /** حافظه بلندمدت چت‌بات — نکات کلیدی که AI درباره کاربر یاد گرفته */
+    val aiMemory: String = ""
 ) {
     /** برچسب زمان سحر مثل ۰۴:۳۰ */
     fun suhoorLabel(): String = minuteLabel(suhoorMinute)
@@ -101,6 +134,8 @@ class UserPrefs(private val context: Context) {
         val PIN = stringPreferencesKey("pin")
         val PIN_FAILS = intPreferencesKey("pin_fails")
         val PIN_LOCK_UNTIL = longPreferencesKey("pin_lock_until")
+        val AI_CONSENT = stringPreferencesKey("ai_consent")
+        val API_KEY_ENC = stringPreferencesKey("api_key_enc")
         val HC_SYNC = booleanPreferencesKey("hc_sync_enabled")
     }
 
@@ -119,6 +154,32 @@ class UserPrefs(private val context: Context) {
     val pinFlow: Flow<String?> = context.dataStore.data.map { p -> p[K.PIN] }
     /** تا کی ورود با رمز قفل است (epoch ms) — نسخهٔ ۱.۹ */
     val pinLockUntilFlow: Flow<Long> = context.dataStore.data.map { p -> p[K.PIN_LOCK_UNTIL] ?: 0L }
+
+    /** نسخهٔ ۱.۱۰: کلید API فقط رمزنگاری‌شده با Keystore ذخیره می‌شود */
+    val apiKeyFlow: Flow<String> = context.dataStore.data.map { p ->
+        ir.taghziehoshmand.app.core.KeyVault.decrypt(p[K.API_KEY_ENC] ?: "")
+    }
+
+    suspend fun apiKey(): String = apiKeyFlow.first()
+
+    suspend fun setApiKey(key: String) {
+        context.dataStore.edit { it[K.API_KEY_ENC] = ir.taghziehoshmand.app.core.KeyVault.encrypt(key) }
+    }
+
+    val aiConsentFlow: Flow<String> = context.dataStore.data.map { p -> p[K.AI_CONSENT] ?: "" }
+
+    suspend fun setAiConsent(v: String) {
+        context.dataStore.edit { it[K.AI_CONSENT] = v }
+    }
+
+    /** مهاجرت: کلید API متن‌باز در settings_json نسخه‌های قدیمی → Keystore و پاک شدن از JSON */
+    suspend fun migrateLegacyApiKey() {
+        val s = settingsFlow.first()
+        if (s.ai.apiKey.isNotBlank()) {
+            if (apiKey().isBlank()) setApiKey(s.ai.apiKey)
+            saveSettings(s.copy(ai = s.ai.copy(apiKey = "")))
+        }
+    }
 
     val hcSyncFlow: Flow<Boolean> = context.dataStore.data.map { p -> p[K.HC_SYNC] ?: false }
 

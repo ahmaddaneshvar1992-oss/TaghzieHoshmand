@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Restaurant
@@ -46,6 +47,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import ir.taghziehoshmand.app.TaghzieApp
+import ir.taghziehoshmand.app.ui.screens.ai.AiChatScreen
 import ir.taghziehoshmand.app.ui.screens.auth.AuthScreen
 import ir.taghziehoshmand.app.ui.screens.auth.AuthMode
 import ir.taghziehoshmand.app.ui.screens.auth.LockScreen
@@ -70,9 +72,10 @@ import java.nio.charset.StandardCharsets
 object Routes {
     const val HOME = "home"
     const val FOOD = "food"
+    const val AI = "ai"
     const val PROGRESS = "progress"
     const val PROFILE = "profile"
-    val TABS = listOf(HOME, FOOD, PROGRESS, PROFILE)
+    val TABS = listOf(HOME, FOOD, AI, PROGRESS, PROFILE)
 }
 
 /** ناوبری ریشه با تصمیم‌گیری شروع: ثبت‌نام / قفل / خانه — pendingTarget برای deep-link نوتیفیکیشن */
@@ -132,6 +135,9 @@ fun RootNav(pendingTarget: String? = null, pendingSeq: Long = 0L) {
         composable(Routes.FOOD) {
             MainScaffold(nav, currentTab = Routes.FOOD) { MealLogScreen(nav) }
         }
+        composable(Routes.AI) {
+            MainScaffold(nav, currentTab = Routes.AI) { AiChatScreen(nav) }
+        }
         composable(Routes.PROGRESS) {
             MainScaffold(nav, currentTab = Routes.PROGRESS) { ProgressScreen(nav) }
         }
@@ -179,6 +185,7 @@ private fun BottomBar(nav: NavHostController, currentTab: String) {
     val items = listOf(
         Item(Routes.HOME, "خانه", Icons.Filled.Home),
         Item(Routes.FOOD, "تغذیه", Icons.Filled.Restaurant),
+        Item(Routes.AI, "هوش مصنوعی", Icons.Filled.AutoAwesome),
         Item(Routes.PROGRESS, "پیشرفت", Icons.Filled.BarChart),
         Item(Routes.PROFILE, "پروفایل", Icons.Filled.Person)
     )

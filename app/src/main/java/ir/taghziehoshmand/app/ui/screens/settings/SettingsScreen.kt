@@ -57,6 +57,7 @@ import androidx.navigation.NavHostController
 import ir.taghziehoshmand.app.TaghzieApp
 import ir.taghziehoshmand.app.ai.OfflineSpeechModel
 import ir.taghziehoshmand.app.core.DayUtil
+import ir.taghziehoshmand.app.data.prefs.AiConfig
 import ir.taghziehoshmand.app.core.Fa
 import ir.taghziehoshmand.app.data.prefs.Settings
 import ir.taghziehoshmand.app.ui.components.CurvedHeader
@@ -79,6 +80,10 @@ fun SettingsScreen(nav: NavHostController) {
     val settings by container.prefs.settingsFlow.collectAsState(initial = Settings())
     val hcSync by container.prefs.hcSyncFlow.collectAsState(initial = false)
     var toast by remember { mutableStateOf<String?>(null) }
+    // نسخهٔ ۱.۱۰: پیکربندی اختیاری سرویس ابری هوش مصنوعی
+    var aiBase by remember(settings.ai.baseUrl) { mutableStateOf(settings.ai.baseUrl) }
+    var aiKey by remember { mutableStateOf("") }
+    var aiModel by remember(settings.ai.model) { mutableStateOf(settings.ai.model) }
     var suhoorText by remember(settings.suhoorMinute) { mutableStateOf(settings.suhoorLabel()) }
     var iftarText by remember(settings.iftarMinute) { mutableStateOf(settings.iftarLabel()) }
 
@@ -364,6 +369,58 @@ fun SettingsScreen(nav: NavHostController) {
 
             Spacer(Modifier.height(16.dp))
 
+            Spacer(Modifier.height(16.dp))
+
+            // هوش مصنوعی — رضایت صریح + پیکربندی اختیاری سرویس ابری (نسخهٔ ۱.۱۰)
+            SectionTitle("هوش مصنوعی (ابری + آفلاین)")
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(
+                        "حالت ابری فقط با رضایت شما فعال می‌شود: وضعیت روز (وعده‌ها، آب، ورزش، وزن) به سرویس رایگان چت‌بات فرستاده می‌شود. حالت «فقط آفلاین» بدون ارسال هیچ داده‌ای، از پایگاه دانش داخلی پاسخ می‌دهد.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ChoiceChip("🌐 ابری + آفلاین", settings.aiConsent == "online", Modifier.weight(1f)) {
+                            scope.launch { container.prefs.setAiConsent("online"); toast = "حالت ابری فعال شد — بدون اینترنت خودکار آفلاین می‌شود" }
+                        }
+                        ChoiceChip("📵 فقط آفلاین", settings.aiConsent == "offline", Modifier.weight(1f)) {
+                            scope.launch { container.prefs.setAiConsent("offline"); toast = "حالت فقط‌آفلاین — هیچ داده‌ای ارسال نمی‌شود" }
+                        }
+                    }
+                    if (settings.aiConsent == "online") {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "پیکربندی سرویس اختصاصی (اختیاری — خالی بگذارید تا سرویس رایگان پیش‌فرض استفاده شود):",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FaTextField(value = aiBase, onValueChange = { aiBase = it }, label = "آدرس سرویس — فقط https پذیرفته می‌شود")
+                        Spacer(Modifier.height(6.dp))
+                        FaTextField(value = aiKey, onValueChange = { aiKey = it }, label = "کلید API (با Keystore رمزنگاری و ذخیره می‌شود)")
+                        Spacer(Modifier.height(6.dp))
+                        FaTextField(value = aiModel, onValueChange = { aiModel = it }, label = "نام مدل (مثلاً openai)")
+                        Spacer(Modifier.height(8.dp))
+                        PrimaryButton(
+                            text = "ذخیرهٔ پیکربندی",
+                            emoji = "💾",
+                            onClick = {
+                                if (aiBase.isNotBlank() && !aiBase.startsWith("https://")) {
+                                    toast = "آدرس سرویس باید با https:// شروع شود"
+                                } else scope.launch {
+                                    if (aiKey.isNotBlank()) container.prefs.setApiKey(aiKey)
+                                    container.prefs.saveSettings(settings.copy(ai = AiConfig(baseUrl = aiBase, model = aiModel)))
+                                    aiKey = ""
+                                    toast = "پیکربندی ذخیره شد"
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
             // موتور گفتار آفلاین فارسی (نسخهٔ ۱.۵.۳) — مدل اختیاری Vosk
             SectionTitle("موتور گفتار آفلاین فارسی 🎙")
             SpeechModelCard()
@@ -519,13 +576,8 @@ fun SettingsScreen(nav: NavHostController) {
                 Column(Modifier.padding(14.dp)) {
                     Text("درباره «تغذیه هوشمند»", fontWeight = FontWeight.Bold, color = Navy)
                     Spacer(Modifier.height(6.dp))
-                    Text("نسخه ${Fa.num("1.9.0")} — کاملاً فارسی و آفلاین. داده‌ها فقط روی گوشی شما ذخیره می‌شوند و به هیچ سروری ارسال نمی‌شوند. جدید در این نسخه: حذف کامل چت‌بات ابری برای حفظ حریم خصوصی (هیچ دادهٔ سلامت از گوشی خارج نمی‌شود)، بیلد رسمی Release با کوچک‌سازی R8 (سریع‌تر و امن‌تر)، رمز با هش امن و قفل خودکار پس از تلاش‌های ناموفق، پشتیبان‌گیری شامل عکس‌های پیشرفت، توضیح مجوزهای Health Connect در اندروید ۱۲ و ۱۳، و سنجش حجم غذا با عکس (تخمین گرم بر اساس بشقاب). قابلیت‌های قبلی: یادآور هوشمند وعده، ویجت حلقه‌ای آب و کالری، گزارش PDF و Excel پزشکی، موتور گفتار آفلاین فارسی.", )
+                    Text("نسخه ${Fa.num("1.10.0")} — کاملاً فارسی. چت هوشمند برگشت، با رضایت صریح شما: در حالت ابری وضعیت روزتان برای پاسخ شخصی فرستاده می‌شود و هر وقت اینترنت نبود، بدون ارسال داده از پایگاه دانش داخلی پاسخ می‌گیرید؛ حالت «فقط آفلاین» هم دارید که هیچ داده‌ای خارج نمی‌کند. کلید API با Keystore رمزنگاری می‌شود و آدرس سرویس فقط https است. قابلیت‌های قبلی: سنجش حجم غذا با عکس (تخمین گرم آفلاین)، رمز با هش امن و قفل خودکار، یادآور هوشمند وعده، ویجت حلقه‌ای آب و کالری، گزارش PDF و Excel پزشکی، موتور گفتار آفلاین فارسی.", )
                 }
-            }
-
-            toast?.let {
-                Spacer(Modifier.height(10.dp))
-                Text(it, color = Teal, style = MaterialTheme.typography.bodySmall)
             }
 
             Spacer(Modifier.height(120.dp))
