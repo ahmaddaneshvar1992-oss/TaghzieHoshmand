@@ -207,6 +207,53 @@ class AiEngine(
         }
     }
 
+    /** نتیجهٔ تخمین ابری غذا از عکس (نسخهٔ ۱.۱۰.۲) */
+    data class PhotoEstimate(val foodName: String, val grams: Int, val note: String)
+
+    /**
+     * نسخهٔ ۱.۱۰.۲: تخمین ابری غذا از عکس با مدل بینایی — فقط با رضایت ابری کاربر.
+     * تصویر تا حداکثر ۵۱۲ پیکسل کوچک و با JPEG کیفیت ۷۰ فرستاده می‌شود (~۱۰۰ کیلوبایت).
+     * در هر خطا یا بدون رضایت null برمی‌گردد تا مسیر محلی (PortionEstimator) فال‌بک شود.
+     */
+    suspend fun estimatePhotoCloud(bitmap: android.graphics.Bitmap): PhotoEstimate? =
+        kotlinx.coroutines.withTimeoutOrNull(45_000L) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val settings = prefs.settingsFlow.first()
+                    if (settings.aiConsent != "online") return@runCatching null
+                    if (connectivity.online.first() != true) return@runCatching null
+                    val scale = minOf(512f / maxOf(bitmap.width, bitmap.height), 1f)
+                    val w = maxOf((bitmap.width * scale).toInt(), 1)
+                    val h = maxOf((bitmap.height * scale).toInt(), 1)
+                    val small = android.graphics.Bitmap.createScaledBitmap(bitmap, w, h, true)
+                    val baos = java.io.ByteArrayOutputStream()
+                    small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, baos)
+                    val dataUrl = "data:image/jpeg;base64," +
+                        android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)
+                    val cfg = settings.ai.effective()
+                    val prompt = "این عکس یک وعدهٔ غذایی کاربر است. غذای اصلی خوردنیِ قابل مشاهده را شناسایی کن و " +
+                        "مقدار کل آن را با مقیاس بشقاب معمولی (حدود ۲۶ سانتی‌متر قطر) تخمین بزن. " +
+                        "فقط و فقط JSON معتبر با این ساختار پاسخ بده و هیچ متن دیگری ننویس: " +
+                        "{\"food\":\"نام غذا به فارسی\",\"grams\":عدد صحیح گرم کل,\"note\":\"یک جملهٔ کوتاه فارسی دربارهٔ مقدار\"}"
+                    val reply = AiHttp.chat(
+                        cfg.baseUrl, cfg.apiKey, cfg.model,
+                        listOf(AiMsg("user", listOf(AiHttp.ImagePart(dataUrl), prompt))),
+                        maxTokens = 300, temperature = 0.2
+                    )
+                    val s = reply.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+                    val i = s.indexOf('{')
+                    val j = s.lastIndexOf('}')
+                    if (i < 0 || j <= i) return@runCatching null
+                    val obj = org.json.JSONObject(s.substring(i, j + 1))
+                    val grams = obj.optInt("grams", 0)
+                    if (grams < 30 || grams > 2500) return@runCatching null
+                    val name = obj.optString("food", "").trim()
+                    if (name.isEmpty()) return@runCatching null
+                    PhotoEstimate(name, grams, obj.optString("note", "").trim())
+                }.getOrNull()
+            }
+        }
+
     /** ارسال پیام کاربر و دریافت پاسخ — سوئیچ خودکار آنلاین/آفلاین بر اساس وضعیت اینترنت */
     suspend fun sendUserMessage(text: String, dayId: Long): String {
         chatDao.insert(ChatMsg(role = 0, text = text))

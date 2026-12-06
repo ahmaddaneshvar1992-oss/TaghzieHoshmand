@@ -81,14 +81,14 @@ import kotlin.math.abs
 /** جستجو و افزودن غذا از پایگاه داده (ایرانی + بین‌المللی) */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FoodSearchScreen(nav: NavHostController, mealType: Int, estAreaTenths: Int = 0) {
+fun FoodSearchScreen(nav: NavHostController, mealType: Int, estAreaTenths: Int = 0, estGramsOverride: Int = 0, prefillQuery: String = "") {
     val container = TaghzieApp.container(LocalContext.current)
     val scope = rememberCoroutineScope()
     val today = DayUtil.today()
     // نسخهٔ ۱.۹: مساحت تخمینی غذا از عکس (دهم سانتی‌متر مربع) — برای پیش‌فرض گرم
     val estAreaCm2 = estAreaTenths / 10.0
 
-    var query by remember { mutableStateOf("") }
+    var query by remember(prefillQuery) { mutableStateOf(prefillQuery) }
     var category by remember { mutableStateOf<String?>(null) }
     var results by remember { mutableStateOf<List<Food>>(emptyList()) }
     var categories by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -265,6 +265,7 @@ fun FoodSearchScreen(nav: NavHostController, mealType: Int, estAreaTenths: Int =
             food = selected!!,
             mealType = mealType,
             estAreaCm2 = estAreaCm2,
+            estGramsOverride = estGramsOverride,
             onDismiss = { selected = null; showSheet = false; alternatives = emptyList() },
             onAdd = { f, grams ->
                 scope.launch {
@@ -388,6 +389,7 @@ private fun AddFoodSheet(
     food: Food,
     mealType: Int,
     estAreaCm2: Double = 0.0,
+    estGramsOverride: Int = 0,
     onDismiss: () -> Unit,
     onAdd: (Food, Double) -> Unit,
     onToggleFavorite: (Food) -> Unit,
@@ -396,7 +398,12 @@ private fun AddFoodSheet(
     onPickAlternative: (Food) -> Unit
 ) {
     // نسخهٔ ۱.۹: اگر مساحت از عکس آمده، گرم اولیه از تخمین حجم می‌آید
-    val photoGrams = if (estAreaCm2 > 0.0) PortionEstimator.gramsFor(estAreaCm2, food.category).toDouble() else 0.0
+    // نسخهٔ ۱.۱۰.۲: گرم ابری از عکس اولویت دارد؛ وگرنه گرم محلی از مساحت بشقاب
+    val photoGrams = when {
+        estGramsOverride > 0 -> estGramsOverride.toDouble()
+        estAreaCm2 > 0.0 -> PortionEstimator.gramsFor(estAreaCm2, food.category).toDouble()
+        else -> 0.0
+    }
     var grams by remember(food.id) {
         mutableStateOf((if (photoGrams > 0.0) photoGrams else food.servingGrams.toDouble()).toString())
     }

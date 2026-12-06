@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.flow.first
 import ir.taghziehoshmand.app.core.PortionEstimator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -275,12 +276,15 @@ fun MealLogScreen(nav: NavHostController) {
     var estArea by remember { mutableStateOf(0.0) }
     var estQuality by remember { mutableStateOf(0) }
     var showEstDialog by remember { mutableStateOf(false) }
+    // نسخهٔ ۱.۱۰.۲: نتیجهٔ تخمین ابری با مدل بینایی — null یعنی مسیر محلی
+    var cloudEst by remember { mutableStateOf<ir.taghziehoshmand.app.ai.AiEngine.PhotoEstimate?>(null) }
     val estPhotoFile = remember { mutableStateOf<File?>(null) }
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val f = estPhotoFile.value
         if (ok && f != null) {
             scope.launch {
-                val res = withContext(Dispatchers.IO) {
+                // نسخهٔ ۱.۱۰.۲: اول تخمین ابری با مدل بینایی (فقط با رضایت ابری)، وگرنه تخمین محلی
+                val bmp = withContext(Dispatchers.IO) {
                     runCatching {
                         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         context.contentResolver.openInputStream(Uri.fromFile(f))?.use {
@@ -289,18 +293,30 @@ fun MealLogScreen(nav: NavHostController) {
                         var sample = 1
                         while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
                         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-                        val bmp = context.contentResolver.openInputStream(Uri.fromFile(f))?.use {
+                        context.contentResolver.openInputStream(Uri.fromFile(f))?.use {
                             BitmapFactory.decodeStream(it, null, opts)
                         }
-                        bmp?.let { PortionEstimator.estimate(it) }
                     }.getOrNull()
                 }
-                if (res != null && res.areaCm2 > 0.0) {
-                    estArea = res.areaCm2
-                    estQuality = res.quality
+                cloudEst = null
+                if (bmp != null && container.prefs.settingsFlow.first().aiConsent == "online") {
+                    voiceMessage = "🤖 در حال تخمین ابری عکس…"
+                    cloudEst = container.ai.estimatePhotoCloud(bmp)
+                }
+                val ce = cloudEst
+                if (ce != null) {
+                    estArea = 0.0
+                    estQuality = 3
                     showEstDialog = true
                 } else {
-                    voiceMessage = "تحلیل عکس ممکن نشد؛ دوباره عکس بگیرید"
+                    val res = bmp?.let { PortionEstimator.estimate(it) }
+                    if (res != null && res.areaCm2 > 0.0) {
+                        estArea = res.areaCm2
+                        estQuality = res.quality
+                        showEstDialog = true
+                    } else {
+                        voiceMessage = "تحلیل عکس ممکن نشد؛ دوباره عکس بگیرید"
+                    }
                 }
             }
         }
@@ -756,17 +772,29 @@ fun MealLogScreen(nav: NavHostController) {
     if (showEstDialog) {
         AlertDialog(
             onDismissRequest = { showEstDialog = false },
-            title = { Text("تخمین حجم از عکس 📏", color = MaterialTheme.colorScheme.onSurface) },
+            title = { Text(if (estQuality == 3) "تخمین ابری از عکس 🤖" else "تخمین حجم از عکس 📏", color = MaterialTheme.colorScheme.onSurface) },
             text = {
                 Column {
-                    Text(
-                        "مساحت تقریبی غذا روی بشقاب: ${Fa.num(String.format(java.util.Locale.US, "%.0f", estArea))} سانتی‌متر مربع",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    val ce = cloudEst
+                    if (estQuality == 3 && ce != null) {
+                        Text(
+                            "🤖 غذای شناسایی‌شده: ${ce.foodName}\n" +
+                                "مقدار تخمینی: ${Fa.num(ce.grams)} گرم" +
+                                if (ce.note.isNotBlank()) "\n${ce.note}" else "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    } else {
+                        Text(
+                            "مساحت تقریبی غذا روی بشقاب: ${Fa.num(String.format(java.util.Locale.US, "%.0f", estArea))} سانتی‌متر مربع",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                     Spacer(Modifier.height(6.dp))
                     Text(
                         when (estQuality) {
+                            3 -> "تخمین با مدل بینایی ابری انجام شد؛ در برگهٔ افزودن قابل اصلاح است"
                             2 -> "کیفیت تشخیص: خوب — بشقاب پیدا شد و مقیاس درست است"
                             1 -> "کیفیت: متوسط — بشقاب پیدا نشد؛ تخمین از عرض تصویر"
                             else -> "تخمین نامطمئن — بعد از انتخاب غذا مقدار را دستی اصلاح کنید"
@@ -785,7 +813,13 @@ fun MealLogScreen(nav: NavHostController) {
             confirmButton = {
                 TextButton(onClick = {
                     showEstDialog = false
-                    nav.navigate("foodSearch?meal=$selectedMeal&area=${(estArea * 10).toInt()}")
+                    val ce = cloudEst
+                    if (estQuality == 3 && ce != null) {
+                        // نسخهٔ ۱.۱۰.۲: گرم ابری + پیش‌پرکردن جستجو با نام غذای شناسایی‌شده
+                        nav.navigate("foodSearch?meal=$selectedMeal&area=0&grams=${ce.grams}&q=${android.net.Uri.encode(ce.foodName)}")
+                    } else {
+                        nav.navigate("foodSearch?meal=$selectedMeal&area=${(estArea * 10).toInt()}")
+                    }
                 }) { Text("انتخاب غذا", color = Teal) }
             },
             dismissButton = {

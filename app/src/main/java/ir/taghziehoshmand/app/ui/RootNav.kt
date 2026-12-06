@@ -146,13 +146,21 @@ fun RootNav(pendingTarget: String? = null, pendingSeq: Long = 0L) {
         }
 
         composable(
-            "foodSearch?meal={meal}&area={area}",
+            "foodSearch?meal={meal}&area={area}&grams={grams}&q={q}",
             arguments = listOf(
                 navArgument("meal") { type = NavType.IntType; defaultValue = 0 },
-                navArgument("area") { type = NavType.IntType; defaultValue = 0 }
+                navArgument("area") { type = NavType.IntType; defaultValue = 0 },
+                navArgument("grams") { type = NavType.IntType; defaultValue = 0 },
+                navArgument("q") { type = NavType.StringType; defaultValue = "" }
             )
         ) { entry ->
-            FoodSearchScreen(nav, mealType = entry.arguments?.getInt("meal") ?: 0, estAreaTenths = entry.arguments?.getInt("area") ?: 0)
+            FoodSearchScreen(
+                nav,
+                mealType = entry.arguments?.getInt("meal") ?: 0,
+                estAreaTenths = entry.arguments?.getInt("area") ?: 0,
+                estGramsOverride = entry.arguments?.getInt("grams") ?: 0,
+                prefillQuery = entry.arguments?.getString("q") ?: ""
+            )
         }
         composable("water") { WaterScreen(nav) }
         composable("exercise") { ExerciseScreen(nav) }
