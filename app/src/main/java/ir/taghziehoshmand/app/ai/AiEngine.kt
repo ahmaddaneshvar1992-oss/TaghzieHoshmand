@@ -226,8 +226,15 @@ class AiEngine(
             return PhotoEstimateResult(null, "برای تخمین ابری، در «تنظیمات ← هوش مصنوعی» حالت «ابری + آفلاین خودکار» را انتخاب کنید")
         if (connectivity.online.first() != true)
             return PhotoEstimateResult(null, "اینترنت در دسترس نیست — تخمین محلی استفاده شد")
-        if (!settings.ai.ready && prefs.apiKey().isBlank())
-            return PhotoEstimateResult(null, "سرویس پیش‌فرض فعلاً از تحلیل تصویر پشتیبانی نمی‌کند. در «تنظیمات ← هوش مصنوعی» یک سرویس بینایی معرفی کنید؛ مثلاً سرویس رایگان Gemini گوگل با آدرس https://generativelanguage.googleapis.com/v1beta/openai و مدل gemini-2.0-flash، یا GLM-4V-Flash، یا هر سرویس سازگار با OpenAI که عکس بپذیرد")
+        if (!settings.ai.ready && prefs.apiKey().isBlank()) {
+            val a = settings.ai
+            val customSet = (a.baseUrl.isNotBlank() && a.baseUrl != ir.taghziehoshmand.app.data.prefs.AiConfig.DEFAULT_BASE_URL) ||
+                (a.model.isNotBlank() && a.model != ir.taghziehoshmand.app.data.prefs.AiConfig.DEFAULT_MODEL)
+            return PhotoEstimateResult(null, if (customSet)
+                "سرویس انتخاب شده ولی «کلید API» ذخیره نشده است. کلید رایگان را بگیرید (Gemini: aistudio.google.com/apikey — GLM: z.ai بخش API Keys)، در «تنظیمات ← هوش مصنوعی» بگذارید و ذخیره کنید"
+            else
+                "سرویس پیش‌فرض فعلاً از تحلیل تصویر پشتیبانی نمی‌کند. در «تنظیمات ← هوش مصنوعی» یکی از دو پیش‌تنظیم آماده را لمس کنید: 🔵 Gemini گوگل یا 🟢 GLM زد‌آی — بعد فقط کلید رایگان را وارد کنید")
+        }
         val cfg = cloudCfg()
         return kotlinx.coroutines.withTimeoutOrNull(45_000L) {
             withContext(Dispatchers.IO) {
@@ -268,6 +275,32 @@ class AiEngine(
                 }
             }
         } ?: PhotoEstimateResult(null, "پاسخ سرویس بینایی بیش از حد طول کشید؛ دوباره امتحان کنید")
+    }
+
+    /**
+     * نسخهٔ ۱.۱۰.۴: تست سریع اتصال به سرویس شخصی کاربر از صفحهٔ تنظیمات — نتیجه به‌صورت متن فارسی.
+     * فقط سرویسِ خودِ کاربر را می‌آزماید؛ اگر تنظیم نشده باشد پیام راهنما می‌دهد (سرویس پیش‌فرض را نمی‌کارد).
+     */
+    suspend fun pingService(): String {
+        val settings = prefs.settingsFlow.first()
+        val a = settings.ai
+        if (a.baseUrl.isBlank() || a.baseUrl == ir.taghziehoshmand.app.data.prefs.AiConfig.DEFAULT_BASE_URL || a.model.isBlank())
+            return "⛔ ابتدا یکی از پیش‌تنظیم‌های Gemini یا GLM را انتخاب و ذخیره کنید"
+        if (prefs.apiKey().isBlank())
+            return "⛔ کلید API ذخیره نشده — کلید رایگان را در فیلد کلید بگذارید و ذخیره کنید"
+        return try {
+            val cfg = a.copy(apiKey = prefs.apiKey())
+            val reply = withContext(Dispatchers.IO) {
+                AiHttp.chat(
+                    cfg.baseUrl, cfg.apiKey, cfg.model,
+                    listOf(AiMsg("user", "سلام — لطفاً فقط بنویس: اوکی")),
+                    maxTokens = 10, temperature = 0.0
+                )
+            }
+            "✅ اتصال برقرار است (${cfg.model}) — پاسخ: ${reply.take(40)}"
+        } catch (e: Exception) {
+            "⛔ ${e.message ?: "خطای نامشخص در اتصال"}"
+        }
     }
 
     /** ارسال پیام کاربر و دریافت پاسخ — سوئیچ خودکار آنلاین/آفلاین بر اساس وضعیت اینترنت */

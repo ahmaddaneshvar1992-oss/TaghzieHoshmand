@@ -392,14 +392,28 @@ fun SettingsScreen(nav: NavHostController) {
                     }
                     if (settings.aiConsent == "online") {
                         Spacer(Modifier.height(10.dp))
+                        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
                         Text(
-                            "💡 برای تحلیل دقیق عکس غذا (تخمین نام و گرم)، سرویس پیش‌فرض فعلاً فقط متن است؛ یک سرویس بینایی رایگان معرفی کنید — مثلاً Gemini گوگل: آدرس https://generativelanguage.googleapis.com/v1beta/openai و مدل gemini-2.0-flash. تخمین حجم محلی بدون اینترنت هم کار می‌کند.",
+                            "💡 برای تحلیل دقیق عکس غذا (نام و گرم)، یکی از دو پیش‌تنظیم زیر را لمس کنید تا آدرس و مدل خودکار پر شود؛ بعد فقط «کلید رایگان» سرویس را بگیرید (دکمه‌های کپی زیر) و در فیلد کلید بگذارید. تخمین حجم محلی بدون اینترنت هم کار می‌کند.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ChoiceChip("🔵 Gemini گوگل", aiModel.trim().startsWith("gemini"), Modifier.weight(1f)) {
+                                aiBase = "https://generativelanguage.googleapis.com/v1beta/openai"
+                                aiModel = "gemini-2.0-flash"
+                                toast = "پیش‌تنظیم Gemini اعمال شد — کلید رایگان را بگیرید و ذخیره کنید"
+                            }
+                            ChoiceChip("🟢 GLM زد‌آی", aiModel.trim().startsWith("glm"), Modifier.weight(1f)) {
+                                aiBase = "https://api.z.ai/api/paas/v4"
+                                aiModel = "glm-4.6v-flash"
+                                toast = "پیش‌تنظیم GLM اعمال شد — کلید رایگان را بگیرید و ذخیره کنید"
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            "پیکربندی سرویس اختصاصی (اختیاری — خالی بگذارید تا سرویس رایگان پیش‌فرض استفاده شود):",
+                            "پیکربندی سرویس (با پیش‌تنظیم پر می‌شود؛ خالی بگذارید تا سرویس رایگان پیش‌فرض — فقط متن — استفاده شود):",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -407,6 +421,28 @@ fun SettingsScreen(nav: NavHostController) {
                         FaTextField(value = aiBase, onValueChange = { aiBase = it }, label = "آدرس سرویس — فقط https پذیرفته می‌شود")
                         Spacer(Modifier.height(6.dp))
                         FaTextField(value = aiKey, onValueChange = { aiKey = it }, label = "کلید API (با Keystore رمزنگاری و ذخیره می‌شود)")
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 4.dp)) {
+                            Text(
+                                "📋 کپی لینک کلید رایگان Gemini",
+                                fontSize = 12.sp,
+                                color = Teal,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable {
+                                    clipboard.setText(androidx.compose.ui.text.AnnotatedString("https://aistudio.google.com/apikey"))
+                                    toast = "لینک کلید Gemini کپی شد — در مرورگر باز کنید"
+                                }
+                            )
+                            Text(
+                                "📋 کپی لینک کلید رایگان GLM",
+                                fontSize = 12.sp,
+                                color = Teal,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable {
+                                    clipboard.setText(androidx.compose.ui.text.AnnotatedString("https://z.ai/manage-apikey/apikey-list"))
+                                    toast = "لینک کلید GLM کپی شد — در مرورگر باز کنید"
+                                }
+                            )
+                        }
                         Spacer(Modifier.height(6.dp))
                         FaTextField(value = aiModel, onValueChange = { aiModel = it }, label = "نام مدل (مثلاً openai)")
                         Spacer(Modifier.height(8.dp))
@@ -414,15 +450,37 @@ fun SettingsScreen(nav: NavHostController) {
                             text = "ذخیرهٔ پیکربندی",
                             emoji = "💾",
                             onClick = {
-                                if (aiBase.isNotBlank() && !aiBase.startsWith("https://")) {
+                                var base = aiBase.trim()
+                                val mdl = aiModel.trim()
+                                // نسخهٔ ۱.۱۰.۴: اگر فقط نام مدل نوشته شود، آدرس سرویس خودکار پر می‌شود
+                                if (base.isBlank() && mdl.isNotBlank()) {
+                                    base = when {
+                                        mdl.startsWith("glm") -> "https://api.z.ai/api/paas/v4"
+                                        mdl.startsWith("gemini") -> "https://generativelanguage.googleapis.com/v1beta/openai"
+                                        else -> ""
+                                    }
+                                    aiBase = base
+                                }
+                                if (base.isNotBlank() && !base.startsWith("https://")) {
                                     toast = "آدرس سرویس باید با https:// شروع شود"
                                 } else scope.launch {
+                                    val hadKey = container.prefs.apiKey().isNotBlank() || aiKey.isNotBlank()
                                     if (aiKey.isNotBlank()) container.prefs.setApiKey(aiKey)
-                                    container.prefs.saveSettings(settings.copy(ai = AiConfig(baseUrl = aiBase, model = aiModel)))
+                                    container.prefs.saveSettings(settings.copy(ai = AiConfig(baseUrl = base, model = mdl)))
                                     aiKey = ""
-                                    toast = "پیکربندی ذخیره شد"
+                                    toast = when {
+                                        base.isBlank() && mdl.isBlank() -> "پیکربندی پاک شد — بازگشت به سرویس پیش‌فرض (فقط متن)"
+                                        !hadKey -> "ذخیره شد ولی کلید API خالی است — تحلیل عکس تا واردکردن کلید رایگان کار نمی‌کند"
+                                        else -> "پیکربندی ذخیره شد ✅ — با «تست اتصال سرویس» امتحان کنید"
+                                    }
                                 }
                             }
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        PrimaryButton(
+                            text = "تست اتصال سرویس",
+                            emoji = "🔌",
+                            onClick = { scope.launch { toast = container.ai.pingService() } }
                         )
                     }
                 }
@@ -583,7 +641,7 @@ fun SettingsScreen(nav: NavHostController) {
                 Column(Modifier.padding(14.dp)) {
                     Text("درباره «تغذیه هوشمند»", fontWeight = FontWeight.Bold, color = Navy)
                     Spacer(Modifier.height(6.dp))
-                    Text("نسخه ${Fa.num("1.10.3")} — کاملاً فارسی. چت هوشمند برگشت، با رضایت صریح شما: در حالت ابری وضعیت روزتان برای پاسخ شخصی فرستاده می‌شود و هر وقت اینترنت نبود، بدون ارسال داده از پایگاه دانش داخلی پاسخ می‌گیرید؛ حالت «فقط آفلاین» هم دارید که هیچ داده‌ای خارج نمی‌کند. کلید API با Keystore رمزنگاری می‌شود و آدرس سرویس فقط https است. سوال‌های آمادهٔ آفلاین (کالری، ماکرو، آب، وزن، قدم) که بدون اینترنت و بدون ارسال داده پاسخ می‌گیرند. تخمین دقیق عکس غذا با مدل بینایی ابری (نام غذا + گرم). قابلیت‌های قبلی: سنجش حجم غذا با عکس (تخمین گرم آفلاین)، رمز با هش امن و قفل خودکار، یادآور هوشمند وعده، ویجت حلقه‌ای آب و کالری، گزارش PDF و Excel پزشکی، موتور گفتار آفلاین فارسی.", )
+                    Text("نسخه ${Fa.num("1.10.4")} — کاملاً فارسی. چت هوشمند برگشت، با رضایت صریح شما: در حالت ابری وضعیت روزتان برای پاسخ شخصی فرستاده می‌شود و هر وقت اینترنت نبود، بدون ارسال داده از پایگاه دانش داخلی پاسخ می‌گیرید؛ حالت «فقط آفلاین» هم دارید که هیچ داده‌ای خارج نمی‌کند. کلید API با Keystore رمزنگاری می‌شود و آدرس سرویس فقط https است. سوال‌های آمادهٔ آفلاین (کالری، ماکرو، آب، وزن، قدم) که بدون اینترنت و بدون ارسال داده پاسخ می‌گیرند. تخمین دقیق عکس غذا با مدل بینایی ابری (نام غذا + گرم). قابلیت‌های قبلی: سنجش حجم غذا با عکس (تخمین گرم آفلاین)، رمز با هش امن و قفل خودکار، یادآور هوشمند وعده، ویجت حلقه‌ای آب و کالری، گزارش PDF و Excel پزشکی، موتور گفتار آفلاین فارسی.", )
                 }
             }
 
