@@ -383,6 +383,15 @@ fun AiChatScreen(nav: NavHostController) {
         )
     }
 
+    // چیپ‌های آفلاین (نسخهٔ ۱.۱۰.۱) — پاسخ قطعی از دادهٔ محلی، بدون ارسال هیچ داده‌ای
+    val offlineQuestions = listOf(
+        "🔥 چقدر کالری مصرف کردم؟",
+        "🥩 پروتئین و ماکروی امروز",
+        "💧 آب امروز چقدره؟",
+        "⚖️ تحلیل وزن من",
+        "👟 قدم و ورزش امروز"
+    )
+
     // imePadding: وقتی صفحه‌کلید باز می‌شود، کل صفحه (و نوار ورودی) بالای صفحه‌کلید می‌آید
     Column(
         Modifier
@@ -570,6 +579,31 @@ fun AiChatScreen(nav: NavHostController) {
                 }
             }
         }
+
+        // چیپ‌های آفلاین (نسخهٔ ۱.۱۰.۱) — همیشه کار می‌کنند، حتی بدون اینترنت و بدون رضایت ابری
+        Text(
+            "سوال‌های آفلاین — پاسخ از دادهٔ خودتان، بدون ارسال داده:",
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp)
+        )
+        Spacer(Modifier.height(4.dp))
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)
+        ) {
+            items(offlineQuestions) { chip ->
+                Box(
+                    Modifier
+                        .background(Teal.copy(alpha = 0.15f), RoundedCornerShape(20.dp))
+                        .clickable { send(chip.substringAfter(" ")) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(chip, fontSize = 12.sp, color = Teal, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
 
         // چیپ‌های سوالات آماده (نسخهٔ ۱.۶) — یک لمس، بدون تایپ
         LazyRow(

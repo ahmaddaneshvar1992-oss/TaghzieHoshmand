@@ -169,8 +169,10 @@ class UserPrefs(private val context: Context) {
 
     val aiConsentFlow: Flow<String> = context.dataStore.data.map { p -> p[K.AI_CONSENT] ?: "" }
 
+    /** رضایت AI در settings_json ذخیره می‌شود (منبع واحد حقیقت) تا همهٔ صفحه‌ها از طریق settingsFlow آن را ببینند.
+     *  نسخهٔ ۱.۱۰.۱: پیش‌تر در کلید جداگانه ذخیره می‌شد و کارت رضایت با کلیک بسته نمی‌شد (باگ). */
     suspend fun setAiConsent(v: String) {
-        context.dataStore.edit { it[K.AI_CONSENT] = v }
+        saveSettings(settingsFlow.first().copy(aiConsent = v))
     }
 
     /** مهاجرت: کلید API متن‌باز در settings_json نسخه‌های قدیمی → Keystore و پاک شدن از JSON */

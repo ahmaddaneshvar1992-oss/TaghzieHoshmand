@@ -133,11 +133,90 @@ class AiEngine(
         return parts.joinToString("\n")
     }
 
+    /**
+     * نسخهٔ ۱.۱۰.۱: پاسخ‌های آفلاینِ قطعی برای سوال‌های آمادهٔ وضعیت روز.
+     * همیشه و در همهٔ حالت‌ها (ابری/فقط‌آفلاین/بدون اینترنت) از دادهٔ محلی کاربر ساخته می‌شود
+     * و هیچ داده‌ای ارسال نمی‌شود. اگر متن یکی از تریگرهای مشخص نبود null برمی‌گردد تا مسیر عادی چت پاسخ دهد.
+     */
+    suspend fun offlineQuickAnswer(text: String): String? {
+        val t = text.trim()
+        if (t.contains("جایگزین") || t.contains("بهجای") || t.contains("به جای")) return null
+        val isCalorie = t.contains("کالری") && (t.contains("امروز") || t.contains("مصرف") || t.contains("استفاده") || t.contains("خوردم"))
+        val isMacro = t.contains("ماکرو") || (t.contains("پروتئین") && (t.contains("امروز") || t.contains("لازم دارم")))
+        val isWater = (t.contains("آب") && (t.contains("امروز") || t.contains("مصرف"))) || t.contains("وضعیت آب")
+        val isWeight = t.contains("تحلیل وزن") || (t.contains("وزن") && (t.contains("پیشرفت") || t.contains("روند") || t.contains("چطور")))
+        val isMove = (t.contains("قدم") || t.contains("ورزش") || t.contains("گام")) && (t.contains("امروز") || t.contains("وضعیت"))
+        if (!isCalorie && !isMacro && !isWater && !isWeight && !isMove) return null
+        val snap = snapshot(ir.taghziehoshmand.app.core.DayUtil.today())
+        val footer = "\n\n✅ این پاسخ کاملاً آفلاین و از دادهٔ خودتان ساخته شد؛ هیچ داده‌ای ارسال نشد."
+        return when {
+            isCalorie -> buildString {
+                append("🔥 وضعیت کالری امروز:\n\n")
+                append("• مصرف‌شده: ${Fa.kcal(snap.kcalToday)} کیلوکالری\n")
+                append("• هدف روزانه: ${Fa.kcal(snap.targetKcal)} کیلوکالری\n")
+                val rem = snap.remainingKcal
+                if (rem >= 0) {
+                    append("• باقی‌مانده: ${Fa.kcal(rem)} کیلوکالری — هنوز جا دارید\n")
+                    val pct = if (snap.targetKcal > 0) ((snap.kcalToday / snap.targetKcal) * 100).toInt() else 0
+                    append("• ${Fa.num(pct)}٪ از هدف امروز را مصرف کرده‌اید")
+                } else {
+                    append("• ${Fa.kcal(-rem)} کیلوکالری بیش از هدف مصرف شده\n")
+                    append("• اگر گرسنه‌اید، گزینه‌های سبک در چیپ «🍎 میان‌وعده چی بخورم؟» را ببینید")
+                }
+                if (snap.exerciseKcal > 0) append("\n• با ورزش ${Fa.kcal(snap.exerciseKcal)} کیلوکالری سوزانده‌اید — پس بودجهٔ بیشتری دارید")
+                append(footer)
+            }
+            isMacro -> buildString {
+                append("🥩 ماکروی امروز:\n\n")
+                append("• پروتئین: ${Fa.num(snap.proteinToday.toInt())} گرم\n")
+                append("• کربوهیدرات: ${Fa.num(snap.carbToday.toInt())} گرم\n")
+                append("• چربی: ${Fa.num(snap.fatToday.toInt())} گرم\n")
+                snap.profile?.let { p ->
+                    val tg = p.targets()
+                    append("\nهدف پیشنهادی: پروتئین ${Fa.num(tg.proteinG.toInt())} گرم، کربوهیدرات ${Fa.num(tg.carbG.toInt())} گرم، چربی ${Fa.num(tg.fatG.toInt())} گرم\n")
+                    val dp = (tg.proteinG - snap.proteinToday).toInt()
+                    if (dp > 0) append("\nبرای رسیدن به هدف پروتئین، ${Fa.num(dp)} گرم دیگر بخورید: تخم‌مرغ، ماست یونانی، مرغ، ماهی یا عدسی")
+                    else append("\nپروتئین امروز را به هدف رسیده‌اید 👏")
+                }
+                append(footer)
+            }
+            isWater -> buildString {
+                append("💧 وضعیت آب امروز:\n\n")
+                append("• مصرف‌شده: ${Fa.num(snap.waterMl)} میلی‌لیتر از هدف ${Fa.num(snap.waterGoalMl)} میلی‌لیتر\n")
+                val pct = if (snap.waterGoalMl > 0) ((snap.waterMl * 100) / snap.waterGoalMl).toInt() else 0
+                append("• ${Fa.num(pct)}٪ هدف آب امروز\n")
+                val left = snap.waterGoalMl - snap.waterMl
+                if (left > 0) append("• حدود ${Fa.num(left)} میلی‌لیتر دیگر (یعنی ${Fa.num((left + 249) / 250)} لیوان) تا هدف")
+                else append("• هدف آب امروز را کامل کرده‌اید 👏")
+                append(footer)
+            }
+            isWeight -> buildString {
+                append("⚖️ تحلیل وزن (آفلاین):\n\n")
+                append(snap.weightTrend?.let { "• روند اخیر: $it\n" } ?: "• هنوز وزنی ثبت نکرده‌اید؛ از تب «پیشرفت» وزن امروز را اضافه کنید\n")
+                adaptiveInsightText()?.let { ins -> append("\n• ").append(ins.replace("\n", "\n• ")) }
+                append(footer)
+            }
+            else -> buildString {
+                append("👟 قدم و ورزش امروز:\n\n")
+                append("• قدم: ${Fa.num(snap.steps)} گام\n")
+                append("• کالری سوزانده‌شده با ورزش: ${Fa.kcal(snap.exerciseKcal)} کیلوکالری\n")
+                if (snap.steps < 5000) append("\nیک پیاده‌روی ۱۵ دقیقه‌ای سبک حدود ${Fa.num(1500)} گام اضافه می‌کند — بعد از وعدهٔ اصلی بهترین زمانش است")
+                else append("\nفعالیت خوبی داشتید 👏")
+                append(footer)
+            }
+        }
+    }
+
     /** ارسال پیام کاربر و دریافت پاسخ — سوئیچ خودکار آنلاین/آفلاین بر اساس وضعیت اینترنت */
     suspend fun sendUserMessage(text: String, dayId: Long): String {
         chatDao.insert(ChatMsg(role = 0, text = text))
         val settings = prefs.settingsFlow.first()
         val snap = snapshot(dayId)
+        // نسخهٔ ۱.۱۰.۱: سوال‌های آمادهٔ وضعیت → پاسخ قطعی آفلاین؛ در همهٔ حالت‌ها اولویت دارد و داده‌ای ارسال نمی‌شود
+        offlineQuickAnswer(text)?.let {
+            chatDao.insert(ChatMsg(role = 1, text = it))
+            return it
+        }
         // نسخهٔ ۱.۶.۱: درخواست میان‌وعده → پاسخ عددی «کالری باقی‌مانده + گزینه‌های واقعی»
         // از پایگاه دادهٔ داخلی؛ این مسیر قطعی است و در همهٔ حالت‌ها (آنلاین/آفلاین) اولویت دارد
         snackReply(text, snap)?.let {
