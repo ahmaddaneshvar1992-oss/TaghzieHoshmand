@@ -278,6 +278,8 @@ fun MealLogScreen(nav: NavHostController) {
     var showEstDialog by remember { mutableStateOf(false) }
     // نسخهٔ ۱.۱۰.۲: نتیجهٔ تخمین ابری با مدل بینایی — null یعنی مسیر محلی
     var cloudEst by remember { mutableStateOf<ir.taghziehoshmand.app.ai.AiEngine.PhotoEstimate?>(null) }
+    // نسخهٔ ۱.۱۰.۳: دلیل دقیق ناموفق‌بودن مسیر ابری (برای پیام شفاف به کاربر)
+    var cloudErr by remember { mutableStateOf<String?>(null) }
     val estPhotoFile = remember { mutableStateOf<File?>(null) }
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val f = estPhotoFile.value
@@ -299,9 +301,12 @@ fun MealLogScreen(nav: NavHostController) {
                     }.getOrNull()
                 }
                 cloudEst = null
+                cloudErr = null
                 if (bmp != null && container.prefs.settingsFlow.first().aiConsent == "online") {
                     voiceMessage = "🤖 در حال تخمین ابری عکس…"
-                    cloudEst = container.ai.estimatePhotoCloud(bmp)
+                    val r = container.ai.estimatePhotoCloud(bmp)
+                    cloudEst = r.estimate
+                    cloudErr = r.error
                 }
                 val ce = cloudEst
                 if (ce != null) {
@@ -309,13 +314,15 @@ fun MealLogScreen(nav: NavHostController) {
                     estQuality = 3
                     showEstDialog = true
                 } else {
+                    // نسخهٔ ۱.۱۰.۳: دلیل دقیق ناموفق‌بودن ابری را نشان بده، بعد تخمین محلی اصلاح‌شده
+                    cloudErr?.let { voiceMessage = it }
                     val res = bmp?.let { PortionEstimator.estimate(it) }
                     if (res != null && res.areaCm2 > 0.0) {
                         estArea = res.areaCm2
                         estQuality = res.quality
                         showEstDialog = true
-                    } else {
-                        voiceMessage = "تحلیل عکس ممکن نشد؛ دوباره عکس بگیرید"
+                    } else if (cloudErr == null) {
+                        voiceMessage = "تحلیل عکس ممکن نشد؛ عکس را روشن‌تر و از بالا بگیرید"
                     }
                 }
             }

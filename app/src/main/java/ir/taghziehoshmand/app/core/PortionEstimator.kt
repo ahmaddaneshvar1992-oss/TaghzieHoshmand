@@ -39,62 +39,85 @@ object PortionEstimator {
             ((c shr 16 and 0xFF) * 299 + (c shr 8 and 0xFF) * 587 + (c and 0xFF) * 114) / 1000
         }
 
-        // --- بشقاب: بزرگ‌ترین مؤلفهٔ همبند روشن (flood fill) ---
-        val comp = IntArray(w * h)
+        // --- بشقاب: آستانهٔ نزولی تطبیقی — نسخهٔ ۱.۱۰.۳ ---
+        // عکس‌های واقعی اغلب تیره‌اند و بشقاب با روشنایی ≥۱۸۰ پیدا نمی‌شود؛ پس بعد از ۱۸۰ با ۱۵۰ و ۱۲۰ هم تلاش می‌کنیم.
+        // آستانه‌های پایین‌تر فقط با شرط سخت‌گیرانه‌تر پذیرفته می‌شوند (≥۱۲٪ تصویر + نسبت ضلع ۰.۴۵ تا ۲.۲)
+        // تا رگهٔ روبان‌میز یا لبهٔ روشن کاذب، بشقاب فرض نشود.
+        val thresholds = intArrayOf(PLATE_LUM_MIN, 150, 120)
+        val minFracs = doubleArrayOf(0.06, 0.12, 0.12)
+        var comp = IntArray(w * h)
         var bestSize = 0
         var bestId = 0
-        var compId = 0
-        val stack = IntArray(w * h)
-        for (i in lum.indices) {
-            if (comp[i] != 0 || lum[i] < PLATE_LUM_MIN) continue
-            compId++
-            var sp = 0
-            stack[sp++] = i
-            comp[i] = compId
-            var size = 0
-            while (sp > 0) {
-                val p = stack[--sp]
-                size++
-                val x = p % w
-                if (x > 0 && comp[p - 1] == 0 && lum[p - 1] >= PLATE_LUM_MIN) { comp[p - 1] = compId; stack[sp++] = p - 1 }
-                if (x < w - 1 && comp[p + 1] == 0 && lum[p + 1] >= PLATE_LUM_MIN) { comp[p + 1] = compId; stack[sp++] = p + 1 }
-                if (p - w >= 0 && comp[p - w] == 0 && lum[p - w] >= PLATE_LUM_MIN) { comp[p - w] = compId; stack[sp++] = p - w }
-                if (p + w < lum.size && comp[p + w] == 0 && lum[p + w] >= PLATE_LUM_MIN) { comp[p + w] = compId; stack[sp++] = p + w }
-            }
-            if (size > bestSize) { bestSize = size; bestId = compId }
-        }
-
         var quality = 2
-        var pxPerCm: Double
-        if (bestSize >= w * h * 0.06 && bestSize > 0) {
-            var minX = w; var maxX = -1; var minY = h; var maxY = -1
-            for (i in lum.indices) if (comp[i] == bestId) {
-                val x = i % w; val y = i / w
-                if (x < minX) minX = x
-                if (x > maxX) maxX = x
-                if (y < minY) minY = y
-                if (y > maxY) maxY = y
+        var pxPerCm = 0.0
+        var minX = 0; var maxX = 0; var minY = 0; var maxY = 0
+        val stack = IntArray(w * h)
+        run@ for (ti in thresholds.indices) {
+            val thr = thresholds[ti]
+            val c = IntArray(w * h)
+            var bestS = 0
+            var bestI = 0
+            var compId = 0
+            for (i in lum.indices) {
+                if (c[i] != 0 || lum[i] < thr) continue
+                compId++
+                var sp = 0
+                stack[sp++] = i
+                c[i] = compId
+                var size = 0
+                while (sp > 0) {
+                    val p = stack[--sp]
+                    size++
+                    val x = p % w
+                    if (x > 0 && c[p - 1] == 0 && lum[p - 1] >= thr) { c[p - 1] = compId; stack[sp++] = p - 1 }
+                    if (x < w - 1 && c[p + 1] == 0 && lum[p + 1] >= thr) { c[p + 1] = compId; stack[sp++] = p + 1 }
+                    if (p - w >= 0 && c[p - w] == 0 && lum[p - w] >= thr) { c[p - w] = compId; stack[sp++] = p - w }
+                    if (p + w < lum.size && c[p + w] == 0 && lum[p + w] >= thr) { c[p + w] = compId; stack[sp++] = p + w }
+                }
+                if (size > bestS) { bestS = size; bestI = compId }
             }
-            val diameterPx = max((maxX - minX).toDouble(), (maxY - minY).toDouble()) * 0.95
-            pxPerCm = diameterPx / PLATE_CM
-        } else {
-            // فال‌بک: عرض تصویر ≈ ۳۲ سانتی‌متر (فاصلهٔ معمول دوربین از میز)
-            pxPerCm = (w * 0.82) / PLATE_CM
-            quality = 1
+            if (bestS >= w * h * minFracs[ti] && bestS > 0) {
+                var x0 = w; var x1 = -1; var y0 = h; var y1 = -1
+                for (i in lum.indices) if (c[i] == bestI) {
+                    val x = i % w; val y = i / w
+                    if (x < x0) x0 = x
+                    if (x > x1) x1 = x
+                    if (y < y0) y0 = y
+                    if (y > y1) y1 = y
+                }
+                val aspect = max(x1 - x0, y1 - y0).toDouble() / max(1, min(x1 - x0, y1 - y0))
+                // آستانهٔ ۱۸۰ مثل قبل بی‌قید؛ آستانه‌های پایین‌تر فقط برای ناحیهٔ تقریباً دایره‌ای
+                if (ti == 0 || aspect in 0.45..2.2) {
+                    comp = c; bestSize = bestS; bestId = bestI
+                    minX = x0; maxX = x1; minY = y0; maxY = y1
+                    pxPerCm = max((maxX - minX).toDouble(), (maxY - minY).toDouble()) * 0.95 / PLATE_CM
+                    break@run
+                }
+            }
         }
+        if (bestSize == 0) return Result(0.0, 1) // بدون بشقاب معتبر — تخمین بی‌پایه نمی‌دهیم
         if (pxPerCm < 2.0) pxPerCm = 2.0
-
-        if (bestSize == 0) return Result(0.0, 0)
 
         // --- میانگین روشنایی بشقاب ---
         var sum = 0L
         for (i in lum.indices) if (comp[i] == bestId) sum += lum[i]
         val plateLum = (sum / bestSize).toInt()
 
-        // --- ناحیهٔ غذا: داخل بشقاب، فاصلهٔ روشنایی یا اشباع بالا ---
+        // --- ناحیهٔ غذا — رفع باگ ریشه‌ای نسخه‌های قبل (نسخهٔ ۱.۱۰.۳) ---
+        // قبلاً فقط پیکسل‌های روشنِ مؤلفهٔ بشقاب شمرده می‌شد، ولی غذا معمولاً تیره‌تر از بشقاب است و در آن
+        // مؤلفه نیست → foodPx همیشه نزدیک صفر و خروجی همیشه «۸ سانتی‌متر مربع — نامطمئن» بود.
+        // حالا: همهٔ پیکسل‌های متفاوت (روشنایی/اشباع) داخل بیضیِ محدودهٔ بشقاب و خارج از مؤلفهٔ بشقاب.
+        val cx = (minX + maxX) / 2.0
+        val cy = (minY + maxY) / 2.0
+        val rx = max(1.0, (maxX - minX) / 2.0)
+        val ry = max(1.0, (maxY - minY) / 2.0)
         var foodPx = 0
-        for (i in lum.indices) {
-            if (comp[i] != bestId) continue
+        for (y in 0 until h) for (x in 0 until w) {
+            val i = y * w + x
+            if (comp[i] == bestId) continue
+            val dx = (x - cx) / rx
+            val dy = (y - cy) / ry
+            if (dx * dx + dy * dy > 1.0) continue
             val c = px[i]
             val r = c shr 16 and 0xFF
             val g = c shr 8 and 0xFF

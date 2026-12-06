@@ -210,18 +210,28 @@ class AiEngine(
     /** نتیجهٔ تخمین ابری غذا از عکس (نسخهٔ ۱.۱۰.۲) */
     data class PhotoEstimate(val foodName: String, val grams: Int, val note: String)
 
+    /** نتیجهٔ تخمین ابری عکس — estimate=null یعنی انجام نشد و error دلیل فارسی را می‌گوید (نسخهٔ ۱.۱۰.۳) */
+    data class PhotoEstimateResult(val estimate: PhotoEstimate?, val error: String?)
+
     /**
-     * نسخهٔ ۱.۱۰.۲: تخمین ابری غذا از عکس با مدل بینایی — فقط با رضایت ابری کاربر.
-     * تصویر تا حداکثر ۵۱۲ پیکسل کوچک و با JPEG کیفیت ۷۰ فرستاده می‌شود (~۱۰۰ کیلوبایت).
-     * در هر خطا یا بدون رضایت null برمی‌گردد تا مسیر محلی (PortionEstimator) فال‌بک شود.
+     * نسخهٔ ۱.۱۰.۳ — یافتهٔ بازبینی با تست واقعی سرویس‌ها:
+     * سرویس پیش‌فرض رایگان مدلی با بینایی ندارد (پاسخ ۴۰۰ «This model does not support image input»
+     * و سقف ۱۶هزار کاراکتری روی تیر رایگان) — پس ارسال تصویر به آن فقط خطای مبهم می‌دهد.
+     * حالا: تصویر فقط به سرویس شخصیِ تنظیم‌شدهٔ کاربر فرستاده می‌شود؛ در نبود آن خطای واضح + راهنمای
+     * سرویس‌های بینایی رایگان برمی‌گردد و مسیر محلی (PortionEstimator) فال‌بک است. بدون رضایت ابری هیچ داده‌ای ارسال نمی‌شود.
      */
-    suspend fun estimatePhotoCloud(bitmap: android.graphics.Bitmap): PhotoEstimate? =
-        kotlinx.coroutines.withTimeoutOrNull(45_000L) {
+    suspend fun estimatePhotoCloud(bitmap: android.graphics.Bitmap): PhotoEstimateResult {
+        val settings = prefs.settingsFlow.first()
+        if (settings.aiConsent != "online")
+            return PhotoEstimateResult(null, "برای تخمین ابری، در «تنظیمات ← هوش مصنوعی» حالت «ابری + آفلاین خودکار» را انتخاب کنید")
+        if (connectivity.online.first() != true)
+            return PhotoEstimateResult(null, "اینترنت در دسترس نیست — تخمین محلی استفاده شد")
+        if (!settings.ai.ready && prefs.apiKey().isBlank())
+            return PhotoEstimateResult(null, "سرویس پیش‌فرض فعلاً از تحلیل تصویر پشتیبانی نمی‌کند. در «تنظیمات ← هوش مصنوعی» یک سرویس بینایی معرفی کنید؛ مثلاً سرویس رایگان Gemini گوگل با آدرس https://generativelanguage.googleapis.com/v1beta/openai و مدل gemini-2.0-flash، یا GLM-4V-Flash، یا هر سرویس سازگار با OpenAI که عکس بپذیرد")
+        val cfg = cloudCfg()
+        return kotlinx.coroutines.withTimeoutOrNull(45_000L) {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    val settings = prefs.settingsFlow.first()
-                    if (settings.aiConsent != "online") return@runCatching null
-                    if (connectivity.online.first() != true) return@runCatching null
                     val scale = minOf(512f / maxOf(bitmap.width, bitmap.height), 1f)
                     val w = maxOf((bitmap.width * scale).toInt(), 1)
                     val h = maxOf((bitmap.height * scale).toInt(), 1)
@@ -230,7 +240,6 @@ class AiEngine(
                     small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, baos)
                     val dataUrl = "data:image/jpeg;base64," +
                         android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)
-                    val cfg = settings.ai.effective()
                     val prompt = "این عکس یک وعدهٔ غذایی کاربر است. غذای اصلی خوردنیِ قابل مشاهده را شناسایی کن و " +
                         "مقدار کل آن را با مقیاس بشقاب معمولی (حدود ۲۶ سانتی‌متر قطر) تخمین بزن. " +
                         "فقط و فقط JSON معتبر با این ساختار پاسخ بده و هیچ متن دیگری ننویس: " +
@@ -243,16 +252,23 @@ class AiEngine(
                     val s = reply.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
                     val i = s.indexOf('{')
                     val j = s.lastIndexOf('}')
-                    if (i < 0 || j <= i) return@runCatching null
+                    if (i < 0 || j <= i)
+                        return@runCatching PhotoEstimateResult(null, "پاسخ مدل قابل تفسیر نبود؛ سرویس انتخابی ممکن است از عکس پشتیبانی نکند")
                     val obj = org.json.JSONObject(s.substring(i, j + 1))
                     val grams = obj.optInt("grams", 0)
-                    if (grams < 30 || grams > 2500) return@runCatching null
+                    if (grams < 30 || grams > 2500)
+                        return@runCatching PhotoEstimateResult(null, "مقدار تخمینی مدل نامعتبر بود؛ دوباره عکس بگیرید")
                     val name = obj.optString("food", "").trim()
-                    if (name.isEmpty()) return@runCatching null
-                    PhotoEstimate(name, grams, obj.optString("note", "").trim())
-                }.getOrNull()
+                    if (name.isEmpty())
+                        return@runCatching PhotoEstimateResult(null, "مدل نتوانست غذا را شناسایی کند؛ عکس نزدیک‌تر و روشن‌تر بگیرید")
+                    PhotoEstimateResult(PhotoEstimate(name, grams, obj.optString("note", "").trim()), null)
+                }.getOrElse {
+                    PhotoEstimateResult(null, it.message?.takeIf { m -> m.isNotBlank() }
+                        ?: "سرویس بینایی پاسخ نداد؛ دوباره امتحان کنید")
+                }
             }
-        }
+        } ?: PhotoEstimateResult(null, "پاسخ سرویس بینایی بیش از حد طول کشید؛ دوباره امتحان کنید")
+    }
 
     /** ارسال پیام کاربر و دریافت پاسخ — سوئیچ خودکار آنلاین/آفلاین بر اساس وضعیت اینترنت */
     suspend fun sendUserMessage(text: String, dayId: Long): String {
