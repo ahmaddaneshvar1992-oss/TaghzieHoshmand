@@ -26,8 +26,8 @@ android {
         applicationId = "ir.taghziehoshmand.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "1.10.4"
+        versionCode = 23
+        versionName = "1.10.5"
         resourceConfigurations += listOf("fa")
         vectorDrawables { useSupportLibrary = true }
         // کتابخانهٔ اجرای مدل هوشمند فقط برای CPUهای واقعی موبایل (کنترل حجم APK) — نسخهٔ ۱.۵.۳

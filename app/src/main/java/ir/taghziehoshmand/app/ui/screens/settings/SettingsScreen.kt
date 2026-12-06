@@ -450,28 +450,39 @@ fun SettingsScreen(nav: NavHostController) {
                             text = "ذخیرهٔ پیکربندی",
                             emoji = "💾",
                             onClick = {
-                                var base = aiBase.trim()
-                                val mdl = aiModel.trim()
-                                // نسخهٔ ۱.۱۰.۴: اگر فقط نام مدل نوشته شود، آدرس سرویس خودکار پر می‌شود
+                                // نسخهٔ ۱.۱۰.۵: پاک‌سازی نویسه‌های مخفی جهت‌دار که از تایپ/چسباندن فارسی وارد می‌شوند
+                                val clean = { s: String -> s.replace(Regex("[\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\u00AD]"), "").trim() }
+                                var base = clean(aiBase)
+                                var mdl = clean(aiModel)
+                                if (mdl.startsWith("glm", true) || mdl.startsWith("gemini", true)) mdl = mdl.lowercase()
+                                // اگر فقط نام مدل نوشته شود، آدرس سرویس خودکار پر می‌شود
                                 if (base.isBlank() && mdl.isNotBlank()) {
                                     base = when {
                                         mdl.startsWith("glm") -> "https://api.z.ai/api/paas/v4"
                                         mdl.startsWith("gemini") -> "https://generativelanguage.googleapis.com/v1beta/openai"
                                         else -> ""
                                     }
-                                    aiBase = base
                                 }
+                                aiBase = base
+                                aiModel = mdl
                                 if (base.isNotBlank() && !base.startsWith("https://")) {
-                                    toast = "آدرس سرویس باید با https:// شروع شود"
+                                    toast = "آدرس سرویس باید با https:// شروع شود — پیش‌تنظیم Gemini یا GLM را دوباره لمس کنید"
                                 } else scope.launch {
-                                    val hadKey = container.prefs.apiKey().isNotBlank() || aiKey.isNotBlank()
-                                    if (aiKey.isNotBlank()) container.prefs.setApiKey(aiKey)
-                                    container.prefs.saveSettings(settings.copy(ai = AiConfig(baseUrl = base, model = mdl)))
-                                    aiKey = ""
-                                    toast = when {
-                                        base.isBlank() && mdl.isBlank() -> "پیکربندی پاک شد — بازگشت به سرویس پیش‌فرض (فقط متن)"
-                                        !hadKey -> "ذخیره شد ولی کلید API خالی است — تحلیل عکس تا واردکردن کلید رایگان کار نمی‌کند"
-                                        else -> "پیکربندی ذخیره شد ✅ — با «تست اتصال سرویس» امتحان کنید"
+                                    try {
+                                        if (aiKey.isNotBlank()) container.prefs.setApiKey(aiKey)
+                                        container.prefs.saveSettings(settings.copy(ai = AiConfig(baseUrl = base, model = mdl)))
+                                        // تأیید واقعی: چیزی که واقعاً ذخیره شد، نه فرض
+                                        val keyNow = container.prefs.apiKey().isNotBlank()
+                                        val savedModel = container.prefs.settingsFlow.first().ai.model
+                                        aiKey = ""
+                                        toast = when {
+                                            base.isBlank() && mdl.isBlank() -> "پیکربندی پاک شد — بازگشت به سرویس پیش‌فرض (فقط متن)"
+                                            !keyNow -> "⛔ کلید API ثبت نشد (مدل ذخیره‌شده: ${savedModel.ifBlank { "خالی" }}) — کلید را دوباره بچسبانید و ذخیره کنید"
+                                            else -> "✅ ذخیره شد — مدل: ${savedModel.ifBlank { "خالی" }} — حالا «تست اتصال سرویس» را بزنید"
+                                        }
+                                    } catch (e: Exception) {
+                                        aiKey = ""
+                                        toast = "⛔ خطا در ذخیرهٔ پیکربندی: ${e.message ?: e.javaClass.simpleName}"
                                     }
                                 }
                             }
@@ -641,7 +652,7 @@ fun SettingsScreen(nav: NavHostController) {
                 Column(Modifier.padding(14.dp)) {
                     Text("درباره «تغذیه هوشمند»", fontWeight = FontWeight.Bold, color = Navy)
                     Spacer(Modifier.height(6.dp))
-                    Text("نسخه ${Fa.num("1.10.4")} — کاملاً فارسی. چت هوشمند برگشت، با رضایت صریح شما: در حالت ابری وضعیت روزتان برای پاسخ شخصی فرستاده می‌شود و هر وقت اینترنت نبود، بدون ارسال داده از پایگاه دانش داخلی پاسخ می‌گیرید؛ حالت «فقط آفلاین» هم دارید که هیچ داده‌ای خارج نمی‌کند. کلید API با Keystore رمزنگاری می‌شود و آدرس سرویس فقط https است. سوال‌های آمادهٔ آفلاین (کالری، ماکرو، آب، وزن، قدم) که بدون اینترنت و بدون ارسال داده پاسخ می‌گیرند. تخمین دقیق عکس غذا با مدل بینایی ابری (نام غذا + گرم). قابلیت‌های قبلی: سنجش حجم غذا با عکس (تخمین گرم آفلاین)، رمز با هش امن و قفل خودکار، یادآور هوشمند وعده، ویجت حلقه‌ای آب و کالری، گزارش PDF و Excel پزشکی، موتور گفتار آفلاین فارسی.", )
+                    Text("نسخه ${Fa.num("1.10.5")} — کاملاً فارسی. چت هوشمند برگشت، با رضایت صریح شما: در حالت ابری وضعیت روزتان برای پاسخ شخصی فرستاده می‌شود و هر وقت اینترنت نبود، بدون ارسال داده از پایگاه دانش داخلی پاسخ می‌گیرید؛ حالت «فقط آفلاین» هم دارید که هیچ داده‌ای خارج نمی‌کند. کلید API با Keystore رمزنگاری می‌شود و آدرس سرویس فقط https است. سوال‌های آمادهٔ آفلاین (کالری، ماکرو، آب، وزن، قدم) که بدون اینترنت و بدون ارسال داده پاسخ می‌گیرند. تخمین دقیق عکس غذا با مدل بینایی ابری (نام غذا + گرم). قابلیت‌های قبلی: سنجش حجم غذا با عکس (تخمین گرم آفلاین)، رمز با هش امن و قفل خودکار، یادآور هوشمند وعده، ویجت حلقه‌ای آب و کالری، گزارش PDF و Excel پزشکی، موتور گفتار آفلاین فارسی.", )
                 }
             }
 

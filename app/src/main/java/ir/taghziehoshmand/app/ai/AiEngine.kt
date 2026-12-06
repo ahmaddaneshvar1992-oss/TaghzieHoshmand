@@ -282,13 +282,13 @@ class AiEngine(
      * فقط سرویسِ خودِ کاربر را می‌آزماید؛ اگر تنظیم نشده باشد پیام راهنما می‌دهد (سرویس پیش‌فرض را نمی‌کارد).
      */
     suspend fun pingService(): String {
-        val settings = prefs.settingsFlow.first()
-        val a = settings.ai
-        if (a.baseUrl.isBlank() || a.baseUrl == ir.taghziehoshmand.app.data.prefs.AiConfig.DEFAULT_BASE_URL || a.model.isBlank())
-            return "⛔ ابتدا یکی از پیش‌تنظیم‌های Gemini یا GLM را انتخاب و ذخیره کنید"
-        if (prefs.apiKey().isBlank())
-            return "⛔ کلید API ذخیره نشده — کلید رایگان را در فیلد کلید بگذارید و ذخیره کنید"
         return try {
+            val settings = prefs.settingsFlow.first()
+            val a = settings.ai
+            if (a.baseUrl.isBlank() || a.baseUrl == ir.taghziehoshmand.app.data.prefs.AiConfig.DEFAULT_BASE_URL || a.model.isBlank())
+                return "⛔ ابتدا یکی از پیش‌تنظیم‌های Gemini یا GLM را انتخاب و ذخیره کنید"
+            if (prefs.apiKey().isBlank())
+                return "⛔ کلید API ذخیره نشده — کلید رایگان را در فیلد کلید بگذارید و ذخیره کنید"
             val cfg = a.copy(apiKey = prefs.apiKey())
             val reply = withContext(Dispatchers.IO) {
                 AiHttp.chat(
