@@ -69,6 +69,7 @@ import ir.taghziehoshmand.app.ui.theme.Green
 import ir.taghziehoshmand.app.ui.theme.Navy
 import ir.taghziehoshmand.app.ui.theme.Teal
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** تنظیمات: ظاهر، موتور گفتار آفلاین، خروجی گزارش، پشتیبان‌گیری، Health Connect */
