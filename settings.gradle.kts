@@ -18,6 +18,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven("https://jitpack.io")
         if (System.getenv("CI") != "true") {
             maven("https://mirrors.cloud.tencent.com/nexus/repository/maven-public/")
             maven("https://repo.huaweicloud.com/repository/maven/")

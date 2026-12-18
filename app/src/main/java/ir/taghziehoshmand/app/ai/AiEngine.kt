@@ -2,10 +2,13 @@ package ir.taghziehoshmand.app.ai
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.util.Base64
+import android.util.Log
+import ir.taghziehoshmand.app.BuildConfig
 import ir.taghziehoshmand.app.core.DayUtil
 import ir.taghziehoshmand.app.core.Fa
+import ir.taghziehoshmand.app.core.ImageDecodeUtil
+import ir.taghziehoshmand.app.core.PortionEstimator
 import ir.taghziehoshmand.app.core.WeightModel
 import ir.taghziehoshmand.app.data.db.ChatDao
 import ir.taghziehoshmand.app.data.db.ExerciseDao
@@ -17,7 +20,10 @@ import ir.taghziehoshmand.app.data.model.Food
 import ir.taghziehoshmand.app.data.model.FoodSource
 import ir.taghziehoshmand.app.data.model.MealEntry
 import ir.taghziehoshmand.app.data.model.MealType
+import ir.taghziehoshmand.app.data.prefs.AiConfig
+import ir.taghziehoshmand.app.data.prefs.Settings
 import ir.taghziehoshmand.app.data.prefs.UserPrefs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -27,32 +33,13 @@ import java.io.ByteArrayOutputStream
 import java.time.LocalTime
 import kotlin.math.abs
 
+private const val ENGINE_TAG = "AiEngine"
+
 /**
- * موتور هوش مصنوعی تغذیه — دومُد با سوئیچ خودکار:
- * - اینترنت وصل + حالت آنلاین فعال → پاسخ از سرویس ابری (پیش‌فرض رایگان یا سرویس کاربر).
- * - اینترنت قطع → بلافاصله (بدون انتظارِ تایم‌اوت) «متخصص آفلاین» فارسی پاسخ می‌دهد.
- * - خطای سرویس ابری در میانه کار → فال‌بک خودکار به آفلاین.
- *
- * جدید در نسخه ۱.۵:
- * - حافظه بلندمدت چت‌بات (System prompt داینامیک + استخراج نکات ماندگار)
- * - کانتکست موتور تطبیقی: TDEE واقعی، روند وزن و پیش‌بینی آینده در پاسخ‌های AI
- * - تحلیل چندغذایی یک عکس با ثبت جداگانهٔ هر غذا در «ثبت وعده»
- * - استخراج غذا از جمله صوتی (ثبت صوتی) — از ۱.۵.۲ کاملاً آفلاین هم کار می‌کند
- *
- * جدید در نسخهٔ ۱.۸: «مدل هوشمند روی دستگاه» حذف شد — پاسخ آفلاین از متخصص داخلی
- * (پایگاه دانش) داده می‌شود و با اینترنت، سرویس ابری پاسخ می‌دهد؛ اپ حدود ۲۶ مگابایت سبک‌تر.
- *
- * جدید در نسخهٔ ۱.۶:
- * - «تحلیل هفته»: آمار ۷ روز اخیر (WeekAnalyzer) + تحلیل هوشمند با زنجیرهٔ
- *   سرویس ابری ← تحلیل قاعده‌محور داخلی
- * - «پیشنهاد جایگزین» دیتابیسی: وقتی کاربر می‌پرسد «جایگزین X چی بخورم؟» حتی بدون
- *   مدل و بدون اینترنت، مقایسهٔ عددی جایگزین‌های سبک‌تر از پایگاه دادهٔ ۳۳۹ غذایی داده می‌شود
- * - ثبت خودکار وعده از عکس در حالت رمضان با پنجرهٔ سحری/افطار (سحری=صبحانه، افطار=شام)
- *
- * جدید در نسخهٔ ۱.۶.۱:
- * - «میان‌وعدهٔ هوشمند»: پرسش دربارهٔ میان‌وعده یا «چی بخورم» → کالری باقی‌ماندهٔ امروز +
- *   ۵ گزینهٔ واقعی از پایگاه دادهٔ ۳۳۹ غذایی با اندازهٔ بخش منطقی؛ مسیر قطعی و کاملاً
- *   آفلاین که در همهٔ حالت‌ها (آنلاین/آفلاین) اولویت دارد.
+ * موتور هوش مصنوعی تغذیه (GLM-4.7-Flash متنی + GLM-4.6V-Flash برای عکس غذا + هوش مصنوعی آفلاین):
+ * - در حالت آنلاین: از GLM-4.7-Flash (متنی رایگان) برای چت، تحلیل هفته و استخراج گفتار استفاده می‌کند.
+ * - برای ثبت غذا با دوربین/عکس: از GLM-4.6V-Flash (بینایی رایگان) برای تشخیص غذا و تخمین کالری استفاده می‌کند.
+ * - در حالت قطع اینترنت، نبود کلید ZAI_API_KEY یا انتخاب «فقط آفلاین»، به موتور آفلاین و PortionEstimator سوییچ می‌کند.
  */
 class AiEngine(
     private val context: Context,
@@ -68,19 +55,115 @@ class AiEngine(
     private val scope: CoroutineScope
 ) {
 
+    val gemini: GeminiAiService by lazy { GeminiAiService() }
+
+    data class PhotoEstimate(
+        val analysis: MealPhotoAnalysis,
+        val plateAreaCm2: Double = 0.0,
+        val plateQuality: Int = 1,
+        val note: String? = null
+    )
+
+    data class PhotoEstimateResult(
+        val summary: String,
+        val items: List<ParsedFood>,
+        val fromCloud: Boolean
+    )
+
+    private fun isGlmBaseUrl(url: String): Boolean {
+        val u = url.trim().lowercase()
+        return u.isBlank() || u.contains("open.bigmodel.cn") || u.contains("api.z.ai")
+    }
+
+    private suspend fun hasCustomEndpoint(settings: Settings): Boolean {
+        val customKey = prefs.apiKey().trim()
+        return settings.ai.isCustom && customKey.isNotBlank() && !isGlmBaseUrl(settings.ai.baseUrl)
+    }
+
+    private suspend fun effectiveGlmKey(): String {
+        return prefs.apiKey().trim().ifBlank { BuildConfig.ZAI_API_KEY.trim() }
+    }
+
+    /** فراخوانی مستقیم مدل‌های رایگان GLM (پیش‌فرض متن GLM-4.7-Flash / قابل تغییر برای GLM-4.6V-Flash) با فال‌بک خودکار به Z.ai */
+    private suspend fun glmTextChat(
+        settings: Settings,
+        messages: List<AiMsg>,
+        maxTokens: Int = 1200,
+        temperature: Double = 0.7,
+        modelOverride: String? = null,
+        onPartial: ((String) -> Unit)? = null
+    ): String {
+        val key = effectiveGlmKey()
+        if (key.isBlank()) {
+            val label = modelOverride ?: AiConfig.GLM_MODEL
+            throw AiHttp.AiServiceException(
+                false,
+                "کلید رایگان ZAI_API_KEY برای $label تنظیم نشده است؛ از پنل Secrets در AI Studio یا بخش تنظیمات پیشرفته کلید را وارد کنید."
+            )
+        }
+        val rawBase = settings.ai.baseUrl.trim()
+        val primaryBase = if (rawBase.isNotBlank() && isGlmBaseUrl(rawBase)) rawBase else AiConfig.GLM_BASE_URL
+        val model = modelOverride ?: if (isGlmBaseUrl(rawBase)) {
+            settings.ai.model.trim().ifBlank { AiConfig.GLM_MODEL }
+        } else {
+            AiConfig.GLM_MODEL
+        }
+        val altBase = if (primaryBase.contains("open.bigmodel.cn")) AiConfig.GLM_ALT_BASE_URL else AiConfig.GLM_BASE_URL
+
+        suspend fun call(baseUrl: String): String = if (onPartial != null) {
+            AiHttp.streamChat(
+                baseUrl = baseUrl,
+                apiKey = key,
+                model = model,
+                messages = messages,
+                maxTokens = maxTokens,
+                temperature = temperature,
+                onPartial = onPartial
+            )
+        } else {
+            AiHttp.chat(
+                baseUrl = baseUrl,
+                apiKey = key,
+                model = model,
+                messages = messages,
+                maxTokens = maxTokens,
+                temperature = temperature
+            )
+        }
+
+        return try {
+            call(primaryBase)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AiHttp.AiServiceException) {
+            val msg = e.message.orEmpty()
+            val canFallback = msg.contains("نامعتبر") || msg.contains("برقرار نشد")
+            if (canFallback && altBase != primaryBase) {
+                Log.w(ENGINE_TAG, "Primary GLM endpoint failed ($primaryBase), retrying alternate ($altBase)")
+                call(altBase)
+            } else {
+                throw e
+            }
+        }
+    }
+
     /** خلاصه وضعیت امروز برای پاسخ‌دهی */
     suspend fun snapshot(dayId: Long): UserSnapshot {
         val profile = prefs.profileFlow.first()
-        val kcal = mealDao.kcalSum(dayId).first()
-        val protein = mealDao.proteinSum(dayId).first()
-        val carb = mealDao.carbSum(dayId).first()
-        val fat = mealDao.fatSum(dayId).first()
+        val settings = prefs.settingsFlow.first()
+        val todayMeals = mealDao.byDay(dayId).first()
+        val kcal = todayMeals.sumOf { it.kcal }
+        val protein = todayMeals.sumOf { it.protein }
+        val carb = todayMeals.sumOf { it.carb }
+        val fat = todayMeals.sumOf { it.fat }
         val waterMl = waterDao.totalMl(dayId).first()
         val waterGoal = profile?.waterGoalMl ?: 2500
         val burned = exerciseDao.kcalSum(dayId).first()
         val steps = stepDao.forDay(dayId).first() ?: 0
         val target = profile?.targets()?.targetKcal ?: 2000.0
         val trend = weightTrendText()
+        val pool = runCatching { foodDao.pool() }.getOrDefault(emptyList())
+        val adaptive = runCatching { adaptiveInsightText() }.getOrNull()
         return UserSnapshot(
             profile = profile,
             kcalToday = kcal, proteinToday = protein, carbToday = carb, fatToday = fat,
@@ -88,7 +171,11 @@ class AiEngine(
             waterMl = waterMl, waterGoalMl = waterGoal,
             exerciseKcal = burned, steps = steps,
             weightTrend = trend,
-            remainingKcal = target - kcal
+            remainingKcal = target - kcal,
+            todayMeals = todayMeals,
+            foodPool = pool,
+            adaptiveInsight = adaptive,
+            ramadanMode = settings.ramadanMode
         )
     }
 
@@ -102,10 +189,7 @@ class AiEngine(
         return "${Fa.weight(last)} کیلوگرم، $dir در ${all.size} سنجش اخیر"
     }
 
-    /**
-     * خلاصه «موتور تطبیقی» برای کانتکست AI (ایده ۷ و ۸):
-     * روند واقعی وزن، TDEE مشاهده‌شده از داده و پیش‌بینی ۳۰ روز آینده.
-     */
+    /** خلاصه «موتور تطبیقی» برای کانتکست AI */
     suspend fun adaptiveInsightText(): String? {
         val profile = prefs.profileFlow.first() ?: return null
         val today = DayUtil.today()
@@ -133,22 +217,26 @@ class AiEngine(
         return parts.joinToString("\n")
     }
 
-    /**
-     * نسخهٔ ۱.۱۰.۱: پاسخ‌های آفلاینِ قطعی برای سوال‌های آمادهٔ وضعیت روز.
-     * همیشه و در همهٔ حالت‌ها (ابری/فقط‌آفلاین/بدون اینترنت) از دادهٔ محلی کاربر ساخته می‌شود
-     * و هیچ داده‌ای ارسال نمی‌شود. اگر متن یکی از تریگرهای مشخص نبود null برمی‌گردد تا مسیر عادی چت پاسخ دهد.
-     */
+    /** پاسخ‌های آفلاینِ قطعی برای سوال‌های آمادهٔ وضعیت روز و محاسبات فوری */
     suspend fun offlineQuickAnswer(text: String): String? {
         val t = text.trim()
         if (t.contains("جایگزین") || t.contains("بهجای") || t.contains("به جای")) return null
+        val snap = snapshot(DayUtil.today())
+        val footer = "\n\n✅ این پاسخ کاملاً آفلاین و از دادهٔ خودتان ساخته شد؛ هیچ داده‌ای ارسال نشد."
+
+        // گزارش غذاهای ثبت‌شده امروز / محاسبات فوری دیتابیس و الگوهای برنامه ورزشی و تغذیه‌ای بدون نیاز به اینترنت
+        OfflineQuerySolver.todayMealsBreakdown(t, snap)?.let { return it + footer }
+        OfflinePlanTemplates.match(t, snap)?.let { return it + footer }
+        OfflineQuerySolver.compareFoods(t, snap.foodPool, snap.profile?.goal)?.let { return it + footer }
+        OfflineQuerySolver.exerciseBurnCalculator(t, snap)?.let { return it + footer }
+        OfflineQuerySolver.rankFoodsQuery(t, snap.foodPool)?.let { return it + footer }
+
         val isCalorie = t.contains("کالری") && (t.contains("امروز") || t.contains("مصرف") || t.contains("استفاده") || t.contains("خوردم"))
         val isMacro = t.contains("ماکرو") || (t.contains("پروتئین") && (t.contains("امروز") || t.contains("لازم دارم")))
         val isWater = (t.contains("آب") && (t.contains("امروز") || t.contains("مصرف"))) || t.contains("وضعیت آب")
         val isWeight = t.contains("تحلیل وزن") || (t.contains("وزن") && (t.contains("پیشرفت") || t.contains("روند") || t.contains("چطور")))
         val isMove = (t.contains("قدم") || t.contains("ورزش") || t.contains("گام")) && (t.contains("امروز") || t.contains("وضعیت"))
         if (!isCalorie && !isMacro && !isWater && !isWeight && !isMove) return null
-        val snap = snapshot(ir.taghziehoshmand.app.core.DayUtil.today())
-        val footer = "\n\n✅ این پاسخ کاملاً آفلاین و از دادهٔ خودتان ساخته شد؛ هیچ داده‌ای ارسال نشد."
         return when {
             isCalorie -> buildString {
                 append("🔥 وضعیت کالری امروز:\n\n")
@@ -192,7 +280,7 @@ class AiEngine(
             }
             isWeight -> buildString {
                 append("⚖️ تحلیل وزن (آفلاین):\n\n")
-                append(snap.weightTrend?.let { "• روند اخیر: $it\n" } ?: "• هنوز وزنی ثبت نکرده‌اید؛ از تب «پیشرفت» وزن امروز را اضافه کنید\n")
+                append(snap.weightTrend?.let { "• روند اخیر: $it\n" } ?: "• هنوز وزنی ثبت نکرده‌اید؛ از تب «آمار» وزن امروز را اضافه کنید\n")
                 adaptiveInsightText()?.let { ins -> append("\n• ").append(ins.replace("\n", "\n• ")) }
                 append(footer)
             }
@@ -207,155 +295,451 @@ class AiEngine(
         }
     }
 
-    /** نتیجهٔ تخمین ابری غذا از عکس (نسخهٔ ۱.۱۰.۲) */
-    data class PhotoEstimate(val foodName: String, val grams: Int, val note: String)
-
-    /** نتیجهٔ تخمین ابری عکس — estimate=null یعنی انجام نشد و error دلیل فارسی را می‌گوید (نسخهٔ ۱.۱۰.۳) */
-    data class PhotoEstimateResult(val estimate: PhotoEstimate?, val error: String?)
+    /** نتیجهٔ استخراج غذا از صوت/متن (آنلاین یا آفلاین) */
+    data class VoiceParseResult(val items: List<ParsedFood>, val fromCloud: Boolean)
 
     /**
-     * نسخهٔ ۱.۱۰.۳ — یافتهٔ بازبینی با تست واقعی سرویس‌ها:
-     * سرویس پیش‌فرض رایگان مدلی با بینایی ندارد (پاسخ ۴۰۰ «This model does not support image input»
-     * و سقف ۱۶هزار کاراکتری روی تیر رایگان) — پس ارسال تصویر به آن فقط خطای مبهم می‌دهد.
-     * حالا: تصویر فقط به سرویس شخصیِ تنظیم‌شدهٔ کاربر فرستاده می‌شود؛ در نبود آن خطای واضح + راهنمای
-     * سرویس‌های بینایی رایگان برمی‌گردد و مسیر محلی (PortionEstimator) فال‌بک است. بدون رضایت ابری هیچ داده‌ای ارسال نمی‌شود.
+     * استخراج هوشمند غذاها از جمله گفتاری/متنی:
+     * در حالت آنلاین با GLM-4.7-Flash (یا سرور سفارشی) پارس می‌شود،
+     * و در صورت قطعی اینترنت، نبود کلید یا خطای شبکه بلافاصله روی VoiceParser آفلاین سوئیچ می‌کند.
      */
-    suspend fun estimatePhotoCloud(bitmap: android.graphics.Bitmap): PhotoEstimateResult {
+    suspend fun parseVoiceFoods(text: String): VoiceParseResult {
         val settings = prefs.settingsFlow.first()
-        if (settings.aiConsent != "online")
-            return PhotoEstimateResult(null, "برای تخمین ابری، در «تنظیمات ← هوش مصنوعی» حالت «ابری + آفلاین خودکار» را انتخاب کنید")
-        if (connectivity.online.first() != true)
-            return PhotoEstimateResult(null, "اینترنت در دسترس نیست — تخمین محلی استفاده شد")
-        if (!settings.ai.ready && prefs.apiKey().isBlank()) {
-            val a = settings.ai
-            val customSet = (a.baseUrl.isNotBlank() && a.baseUrl != ir.taghziehoshmand.app.data.prefs.AiConfig.DEFAULT_BASE_URL) ||
-                (a.model.isNotBlank() && a.model != ir.taghziehoshmand.app.data.prefs.AiConfig.DEFAULT_MODEL)
-            return PhotoEstimateResult(null, if (customSet)
-                "سرویس انتخاب شده ولی «کلید API» ذخیره نشده است. کلید رایگان را بگیرید (Gemini: aistudio.google.com/apikey — GLM: z.ai بخش API Keys)، در «تنظیمات ← هوش مصنوعی» بگذارید و ذخیره کنید"
-            else
-                "سرویس پیش‌فرض فعلاً از تحلیل تصویر پشتیبانی نمی‌کند. در «تنظیمات ← هوش مصنوعی» یکی از دو پیش‌تنظیم آماده را لمس کنید: 🔵 Gemini گوگل یا 🟢 GLM زد‌آی — بعد فقط کلید رایگان را وارد کنید")
-        }
-        val cfg = cloudCfg()
-        return kotlinx.coroutines.withTimeoutOrNull(45_000L) {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val scale = minOf(512f / maxOf(bitmap.width, bitmap.height), 1f)
-                    val w = maxOf((bitmap.width * scale).toInt(), 1)
-                    val h = maxOf((bitmap.height * scale).toInt(), 1)
-                    val small = android.graphics.Bitmap.createScaledBitmap(bitmap, w, h, true)
-                    val baos = java.io.ByteArrayOutputStream()
-                    small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, baos)
-                    val dataUrl = "data:image/jpeg;base64," +
-                        android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)
-                    val prompt = "این عکس یک وعدهٔ غذایی کاربر است. غذای اصلی خوردنیِ قابل مشاهده را شناسایی کن و " +
-                        "مقدار کل آن را با مقیاس بشقاب معمولی (حدود ۲۶ سانتی‌متر قطر) تخمین بزن. " +
-                        "فقط و فقط JSON معتبر با این ساختار پاسخ بده و هیچ متن دیگری ننویس: " +
-                        "{\"food\":\"نام غذا به فارسی\",\"grams\":عدد صحیح گرم کل,\"note\":\"یک جملهٔ کوتاه فارسی دربارهٔ مقدار\"}"
-                    val reply = AiHttp.chat(
-                        cfg.baseUrl, cfg.apiKey, cfg.model,
-                        listOf(AiMsg("user", listOf(AiHttp.ImagePart(dataUrl), prompt))),
-                        maxTokens = 300, temperature = 0.2
-                    )
-                    val s = reply.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-                    val i = s.indexOf('{')
-                    val j = s.lastIndexOf('}')
-                    if (i < 0 || j <= i)
-                        return@runCatching PhotoEstimateResult(null, "پاسخ مدل قابل تفسیر نبود؛ سرویس انتخابی ممکن است از عکس پشتیبانی نکند")
-                    val obj = org.json.JSONObject(s.substring(i, j + 1))
-                    val grams = obj.optInt("grams", 0)
-                    if (grams < 30 || grams > 2500)
-                        return@runCatching PhotoEstimateResult(null, "مقدار تخمینی مدل نامعتبر بود؛ دوباره عکس بگیرید")
-                    val name = obj.optString("food", "").trim()
-                    if (name.isEmpty())
-                        return@runCatching PhotoEstimateResult(null, "مدل نتوانست غذا را شناسایی کند؛ عکس نزدیک‌تر و روشن‌تر بگیرید")
-                    PhotoEstimateResult(PhotoEstimate(name, grams, obj.optString("note", "").trim()), null)
-                }.getOrElse {
-                    PhotoEstimateResult(null, it.message?.takeIf { m -> m.isNotBlank() }
-                        ?: "سرویس بینایی پاسخ نداد؛ دوباره امتحان کنید")
+        if (settings.aiConsent != "offline" && connectivity.now()) {
+            val cloudItems = try {
+                when {
+                    hasCustomEndpoint(settings) -> {
+                        val reply = AiHttp.chat(
+                            baseUrl = settings.ai.baseUrl.trim(),
+                            apiKey = prefs.apiKey().trim(),
+                            model = settings.ai.model.trim(),
+                            messages = listOf(AiMsg("user", Prompts.VOICE_EXTRACT + text)),
+                            maxTokens = 650,
+                            temperature = 0.2
+                        )
+                        if (reply.trim() == "هیچ") emptyList() else parseFoodItems(reply)
+                    }
+                    effectiveGlmKey().isNotBlank() -> {
+                        val reply = glmTextChat(
+                            settings = settings,
+                            messages = listOf(AiMsg("user", Prompts.VOICE_EXTRACT + text)),
+                            maxTokens = 700,
+                            temperature = 0.2
+                        )
+                        if (reply.trim() == "هیچ") emptyList() else parseFoodItems(reply)
+                    }
+                    else -> emptyList()
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(ENGINE_TAG, "Cloud voice parsing failed, falling back offline", e)
+                emptyList()
             }
-        } ?: PhotoEstimateResult(null, "پاسخ سرویس بینایی بیش از حد طول کشید؛ دوباره امتحان کنید")
+            if (cloudItems.isNotEmpty()) {
+                return VoiceParseResult(cloudItems, fromCloud = true)
+            }
+        }
+        val localItems = VoiceParser.parse(text, foodDao.pool())
+        return VoiceParseResult(localItems, fromCloud = false)
     }
 
     /**
-     * نسخهٔ ۱.۱۰.۴: تست سریع اتصال به سرویس شخصی کاربر از صفحهٔ تنظیمات — نتیجه به‌صورت متن فارسی.
-     * فقط سرویسِ خودِ کاربر را می‌آزماید؛ اگر تنظیم نشده باشد پیام راهنما می‌دهد (سرویس پیش‌فرض را نمی‌کارد).
+     * تخمین کالری و درشت‌مغذی‌ها از عکس غذا با GLM-4.6V-Flash (بینایی رایگان) یا سرور سفارشی،
+     * و فال‌بک هندسی آفلاین (PortionEstimator) در قطعی اینترنت، حالت آفلاین یا نبود کلید API.
      */
+    suspend fun analyzePhotoForCalories(bitmap: Bitmap, userHint: String = ""): PhotoEstimate {
+        val settings = prefs.settingsFlow.first()
+        val plate = withContext(Dispatchers.Default) { PortionEstimator.estimate(bitmap) }
+        val customReady = hasCustomEndpoint(settings)
+        val glmReady = effectiveGlmKey().isNotBlank()
+
+        if (settings.aiConsent == "offline" || !connectivity.now() || (!customReady && !glmReady)) {
+            val reason = when {
+                settings.aiConsent == "offline" ->
+                    "حالت فقط‌آفلاین فعال است؛ برآورد حجم بشقاب انجام شد — برای جزئیات بیشتر نام غذا را جستجو کنید."
+                !connectivity.now() ->
+                    "اینترنت قطع است؛ برآورد حجم بشقاب انجام شد — نام غذا را از فهرست انتخاب کنید."
+                else ->
+                    "کلید رایگان ZAI_API_KEY برای تحلیل تصویر با GLM-4.6V-Flash تنظیم نشده؛ برآورد آفلاین حجم بشقاب انجام شد."
+            }
+            return PhotoEstimate(
+                analysis = offlinePhotoAnalysis(plate),
+                plateAreaCm2 = plate.areaCm2,
+                plateQuality = plate.quality,
+                note = reason
+            )
+        }
+
+        return try {
+            val analysis = if (customReady) {
+                analyzeViaCustomEndpoint(bitmap, userHint, settings)
+            } else {
+                analyzeViaGlmVision(bitmap, userHint, settings)
+            }
+            if (analysis.items.isEmpty()) {
+                PhotoEstimate(
+                    analysis = offlinePhotoAnalysis(plate, summaryOverride = analysis.dishSummary),
+                    plateAreaCm2 = plate.areaCm2,
+                    plateQuality = plate.quality,
+                    note = "غذای مشخصی در تصویر شناسایی نشد؛ می‌توانید توضیح کوتاهی بنویسید یا از جستجوی غذا انتخاب کنید."
+                )
+            } else {
+                PhotoEstimate(
+                    analysis = analysis,
+                    plateAreaCm2 = plate.areaCm2,
+                    plateQuality = plate.quality
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(ENGINE_TAG, "analyzePhotoForCalories cloud error", e)
+            PhotoEstimate(
+                analysis = offlinePhotoAnalysis(plate),
+                plateAreaCm2 = plate.areaCm2,
+                plateQuality = plate.quality,
+                note = friendlyError(e)
+            )
+        }
+    }
+
+    private fun offlinePhotoAnalysis(
+        plate: PortionEstimator.Result,
+        summaryOverride: String? = null
+    ): MealPhotoAnalysis {
+        val estGrams = if (plate.areaCm2 > 5.0) {
+            PortionEstimator.gramsFor(plate.areaCm2, "غذاهای ایرانی")
+        } else 0
+        val summary = summaryOverride?.takeIf { it.isNotBlank() }
+            ?: if (estGrams > 0) "برآورد آفلاین مساحت غذا (~${Fa.num(estGrams)} گرم)"
+            else "تحلیل آفلاین تصویر"
+        return MealPhotoAnalysis(
+            dishSummary = summary,
+            confidence = if (plate.quality >= 2) "medium" else "low",
+            items = emptyList(),
+            tip = "در حالت آفلاین می‌توانید با دکمه «جستجو و انتخاب دقیق غذا» مقدار پیشنهادی را مستقیم روی غذای دلخواه اعمال کنید.",
+            fromCloud = false,
+            isFallbackOffline = true
+        )
+    }
+
+    private suspend fun analyzeViaCustomEndpoint(
+        bitmap: Bitmap,
+        userHint: String,
+        settings: Settings
+    ): MealPhotoAnalysis {
+        val scaled = ImageDecodeUtil.scaleDown(bitmap, 1024)
+        val baos = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 85, baos)
+        val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        val promptText = buildString {
+            append(Prompts.IMAGE_ANALYSIS_MULTI)
+            if (userHint.isNotBlank()) append("\nتوضیح کاربر: ").append(userHint.trim())
+        }
+        val reply = AiHttp.chat(
+            baseUrl = settings.ai.baseUrl.trim(),
+            apiKey = prefs.apiKey().trim(),
+            model = settings.ai.model.trim(),
+            messages = listOf(
+                AiMsg("user", listOf(promptText, AiHttp.ImagePart("data:image/jpeg;base64,$b64")))
+            ),
+            maxTokens = 1000,
+            temperature = 0.25
+        )
+        return parseVisionReply(reply)
+    }
+
+    private suspend fun analyzeViaGlmVision(
+        bitmap: Bitmap,
+        userHint: String,
+        settings: Settings
+    ): MealPhotoAnalysis {
+        val scaled = ImageDecodeUtil.scaleDown(bitmap, 1024)
+        val baos = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 82, baos)
+        val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        val promptText = buildString {
+            append(Prompts.IMAGE_ANALYSIS_MULTI)
+            if (settings.ramadanMode) append("\nکاربر در حالت روزه‌داری/رمضان است؛ تخمین را واقع‌بینانه انجام بده.")
+            if (userHint.isNotBlank()) append("\nتوضیح کاربر: ").append(userHint.trim())
+        }
+        val reply = glmTextChat(
+            settings = settings,
+            messages = listOf(
+                AiMsg("user", listOf(promptText, AiHttp.ImagePart("data:image/jpeg;base64,$b64")))
+            ),
+            maxTokens = 1400,
+            temperature = 0.25,
+            modelOverride = AiConfig.GLM_VISION_MODEL
+        )
+        return parseVisionReply(reply)
+    }
+
+    private fun parseVisionReply(reply: String): MealPhotoAnalysis {
+        val parsed = parseFoodItems(reply)
+        val summary = reply.lines()
+            .firstOrNull { it.trim().startsWith("نظر کلی") }
+            ?.substringAfter(":", "")?.trim()
+            ?.takeIf { it.isNotBlank() } ?: "وعده غذایی"
+        val tip = reply.lines()
+            .firstOrNull { it.trim().startsWith("نکته") }
+            ?.substringAfter(":", "")?.trim()
+            .orEmpty()
+        return MealPhotoAnalysis(
+            dishSummary = summary,
+            confidence = "medium",
+            items = parsed.map {
+                AnalyzedFoodItem(
+                    name = it.name,
+                    grams = it.grams.toInt().coerceIn(5, 3000),
+                    kcal = it.kcal.toInt().coerceAtLeast(0),
+                    protein = it.protein,
+                    carb = it.carb,
+                    fat = it.fat
+                )
+            },
+            tip = tip,
+            fromCloud = true,
+            isFallbackOffline = false
+        )
+    }
+
+    /** تحلیل مستقیم تصویر بایت‌ها و ثبت خودکار در چت / وعده (سازگار با چت هوش مصنوعی) */
+    suspend fun analyzeFoodImage(imageBytes: ByteArray, dayId: Long): PhotoEstimateResult {
+        val bitmap = ImageDecodeUtil.decodeOrientedFromBytes(imageBytes, 1024)
+            ?: return PhotoEstimateResult(
+                summary = "تصویر قابل خواندن نبود؛ لطفاً یک عکس واضح‌تر انتخاب کنید.",
+                items = emptyList(),
+                fromCloud = false
+            )
+        val est = analyzePhotoForCalories(bitmap)
+        val settings = prefs.settingsFlow.first()
+        val mealType = mealTypeByClock(settings.ramadanMode, settings.suhoorMinute, settings.iftarMinute)
+        val parsed = est.analysis.items.map {
+            ParsedFood(
+                name = it.name,
+                grams = it.grams.toDouble(),
+                kcal = it.kcal.toDouble(),
+                protein = it.protein,
+                carb = it.carb,
+                fat = it.fat
+            )
+        }
+        val canLogFood = runCatching {
+            ir.taghziehoshmand.app.TaghzieApp.container(context).billing.currentAccessStatus(dayId).canLogFoodAndWater
+        }.getOrDefault(false)
+        if (parsed.isNotEmpty() && canLogFood) {
+            parsed.forEach { f ->
+                mealDao.insert(
+                    MealEntry(
+                        dayId = dayId,
+                        mealType = mealType,
+                        foodId = null,
+                        name = f.name,
+                        grams = f.grams,
+                        kcal = f.kcal,
+                        protein = f.protein,
+                        carb = f.carb,
+                        fat = f.fat,
+                        source = FoodSource.AI_PHOTO
+                    )
+                )
+            }
+        }
+        val summaryText = buildString {
+            append("📸 ").append(est.analysis.dishSummary).append("\n\n")
+            if (est.analysis.items.isNotEmpty()) {
+                est.analysis.items.forEach { item ->
+                    append("• ").append(item.name)
+                    if (item.portionLabel.isNotBlank()) append(" (${item.portionLabel})")
+                    append(" — ").append(Fa.num(item.grams)).append(" گرم • ")
+                    append(Fa.num(item.kcal)).append(" کالری\n")
+                }
+                append("\n🔥 جمع کل: ").append(Fa.num(est.analysis.totalKcal)).append(" کیلوکالری")
+                append(" (پ ").append(Fa.d(est.analysis.totalProtein))
+                append(" • ک ").append(Fa.d(est.analysis.totalCarb))
+                append(" • چ ").append(Fa.d(est.analysis.totalFat)).append(" گرم)")
+                append("\n✅ اقلام بالا در «").append(MealType.names[mealType]).append("» امروز ثبت شد.")
+            } else if (!est.note.isNullOrBlank()) {
+                append("⚠️ ").append(est.note)
+            }
+            if (est.analysis.tip.isNotBlank()) {
+                append("\n\n💡 ").append(est.analysis.tip)
+            }
+        }
+        chatDao.insert(ChatMsg(role = 0, text = "[عکس غذا برای تخمین کالری 📸]"))
+        chatDao.insert(ChatMsg(role = 1, text = summaryText))
+        return PhotoEstimateResult(
+            summary = summaryText,
+            items = parsed,
+            fromCloud = est.analysis.fromCloud
+        )
+    }
+
+    private fun normFa(s: String): String = s
+        .replace('\u200c', ' ')
+        .replace("ـ", "")
+        .replace('ي', 'ی').replace('ك', 'ک').replace('ة', 'ه')
+        .replace('أ', 'ا').replace('إ', 'ا').replace('ؤ', 'و').replace('ئ', 'ی')
+        .replace(Regex("\\s+"), " ").trim()
+
+    private suspend fun offlineFoodSearch(query: String): List<Food> {
+        val q = normFa(query)
+        if (q.isBlank()) return emptyList()
+        val pool = foodDao.pool()
+        val exact = pool.filter { normFa(it.name).contains(q, ignoreCase = true) }
+        if (exact.isNotEmpty()) return exact.sortedBy { normFa(it.name).length }
+        val qTokens = q.split(' ').filter { it.length >= 2 }
+        if (qTokens.isEmpty()) return emptyList()
+        return pool.mapNotNull { food ->
+            val fn = normFa(food.name)
+            val hits = qTokens.count { fn.contains(it, ignoreCase = true) }
+            if (hits > 0) food to hits else null
+        }.sortedByDescending { it.second }.map { it.first }
+    }
+
+    /** تست اتصال سریع: بررسی GLM-4.7-Flash (متنی رایگان) یا سرور سفارشی کاربر */
     suspend fun pingService(): String {
         return try {
             val settings = prefs.settingsFlow.first()
-            val a = settings.ai
-            if (a.baseUrl.isBlank() || a.baseUrl == ir.taghziehoshmand.app.data.prefs.AiConfig.DEFAULT_BASE_URL || a.model.isBlank())
-                return "⛔ ابتدا یکی از پیش‌تنظیم‌های Gemini یا GLM را انتخاب و ذخیره کنید"
-            if (prefs.apiKey().isBlank())
-                return "⛔ کلید API ذخیره نشده — کلید رایگان را در فیلد کلید بگذارید و ذخیره کنید"
-            val cfg = a.copy(apiKey = prefs.apiKey())
-            val reply = withContext(Dispatchers.IO) {
-                AiHttp.chat(
-                    cfg.baseUrl, cfg.apiKey, cfg.model,
-                    listOf(AiMsg("user", "سلام — لطفاً فقط بنویس: اوکی")),
-                    maxTokens = 10, temperature = 0.0
+            if (hasCustomEndpoint(settings)) {
+                val reply = AiHttp.chat(
+                    baseUrl = settings.ai.baseUrl.trim(),
+                    apiKey = prefs.apiKey().trim(),
+                    model = settings.ai.model.trim(),
+                    messages = listOf(AiMsg("user", "سلام — لطفاً فقط یک کلمه بنویس: آماده")),
+                    maxTokens = 32,
+                    temperature = 0.0
                 )
+                "✅ اتصال سرویس سفارشی برقرار است (${settings.ai.model}) — پاسخ: ${reply.take(40)}"
+            } else {
+                val reply = glmTextChat(
+                    settings = settings,
+                    messages = listOf(AiMsg("user", "سلام — لطفاً فقط یک کلمه بنویس: آماده")),
+                    maxTokens = 128,
+                    temperature = 0.0
+                )
+                "✅ اتصال مستقیم GLM-4.7-Flash (متنی رایگان) برقرار است — پاسخ: ${reply.take(40)}"
             }
-            "✅ اتصال برقرار است (${cfg.model}) — پاسخ: ${reply.take(40)}"
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            "⛔ ${e.message ?: "خطای نامشخص در اتصال"}"
+            Log.e(ENGINE_TAG, "pingService failed", e)
+            "⛔ ${friendlyError(e)}"
         }
     }
 
-    /** ارسال پیام کاربر و دریافت پاسخ — سوئیچ خودکار آنلاین/آفلاین بر اساس وضعیت اینترنت */
-    suspend fun sendUserMessage(text: String, dayId: Long): String {
+    /** نکته سریع روزانه مربی هوشمند برای داشبورد (با فال‌بک خودکار آفلاین) */
+    suspend fun dailyCoachTip(dayId: Long): Result<String> {
+        val settings = prefs.settingsFlow.first()
+        val snap = snapshot(dayId)
+        val offlineTip: suspend () -> Result<String> = {
+            val expert = OfflineExpert(::offlineFoodSearch)
+            Result.success(expert.reply("وضعیت امروز", snap).lines().take(3).joinToString("\n"))
+        }
+        if (settings.aiConsent == "offline" || !connectivity.now()) {
+            return offlineTip()
+        }
+        if (!hasCustomEndpoint(settings) && effectiveGlmKey().isBlank()) {
+            return offlineTip()
+        }
+        return try {
+            val prompt = buildString {
+                append(Prompts.userContext(OfflineContext.summary(snap)))
+                append("\nفقط ۲ جمله کوتاه، انگیزه‌بخش و بسیار کاربردی به فارسی درباره ادامه امروز کاربر بنویس (بدون تیتر و بدون علامت ستاره).")
+            }
+            val messages = listOf(
+                AiMsg("system", Prompts.CHAT_SYSTEM),
+                AiMsg("user", prompt)
+            )
+            val tip = if (hasCustomEndpoint(settings)) {
+                AiHttp.chat(
+                    baseUrl = settings.ai.baseUrl.trim(),
+                    apiKey = prefs.apiKey().trim(),
+                    model = settings.ai.model.trim(),
+                    messages = messages,
+                    maxTokens = 300,
+                    temperature = 0.65
+                )
+            } else {
+                glmTextChat(
+                    settings = settings,
+                    messages = messages,
+                    maxTokens = 600,
+                    temperature = 0.65
+                )
+            }
+            if (tip.isBlank()) offlineTip() else Result.success(tip)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(ENGINE_TAG, "dailyCoachTip cloud failed, using offline fallback", e)
+            offlineTip()
+        }
+    }
+
+    /**
+     * ارسال پیام کاربر و دریافت پاسخ متنی مستقیم از GLM-4.7-Flash یا هوش مصنوعی همیشه فعال آفلاین.
+     */
+    suspend fun sendUserMessage(
+        text: String,
+        dayId: Long,
+        onStreamText: (String) -> Unit = {}
+    ): String {
         chatDao.insert(ChatMsg(role = 0, text = text))
         val settings = prefs.settingsFlow.first()
         val snap = snapshot(dayId)
-        // نسخهٔ ۱.۱۰.۱: سوال‌های آمادهٔ وضعیت → پاسخ قطعی آفلاین؛ در همهٔ حالت‌ها اولویت دارد و داده‌ای ارسال نمی‌شود
+
         offlineQuickAnswer(text)?.let {
             chatDao.insert(ChatMsg(role = 1, text = it))
             return it
         }
-        // نسخهٔ ۱.۶.۱: درخواست میان‌وعده → پاسخ عددی «کالری باقی‌مانده + گزینه‌های واقعی»
-        // از پایگاه دادهٔ داخلی؛ این مسیر قطعی است و در همهٔ حالت‌ها (آنلاین/آفلاین) اولویت دارد
         snackReply(text, snap)?.let {
             chatDao.insert(ChatMsg(role = 1, text = it))
             return it
         }
+
         val netUp = connectivity.now()
-        val consented = settings.aiConsent == "online"
+        val onlineAllowed = settings.aiConsent == "online"
+        val hasCloudAccess = hasCustomEndpoint(settings) || effectiveGlmKey().isNotBlank()
         val reply: String = when {
-            // نسخهٔ ۱.۱۰: سرویس ابری فقط با رضایت صریح کاربر (رفع یافتهٔ بازبینی حریم خصوصی)
-            !consented ->
-                offlineReply(text, snap) + "\n\n📵 حالت «فقط آفلاین» فعال است؛ هیچ داده‌ای از گوشی خارج نمی‌شود. برای پاسخ ابری، در تنظیمات → هوش مصنوعی رضایت بدهید."
+            !onlineAllowed ->
+                offlineReply(text, snap) + "\n\n📵 حالت آفلاین فعال — پاسخ فوری از پایگاه دانش داخلی"
 
-            // اینترنت قطع است → پاسخ فوری آفلاین، بدون انتظار برای تایم‌اوت شبکه
             !netUp ->
-                offlineReply(text, snap) + "\n\n📶 اینترنت در دسترس نیست؛ پاسخ به‌صورت آفلاین (پایگاه دانش داخلی) داده شد. با وصل شدن اینترنت، پاسخ‌های ابری فعال می‌شوند."
+                offlineReply(text, snap) + "\n\n📶 آفلاین — پاسخ از هوش مصنوعی داخلی داده شد"
 
-            // آنلاین: سرویس ابری (کاربر یا پیش‌فرض رایگان) — در خطا فال‌بک آفلاین
+            !hasCloudAccess ->
+                offlineReply(text, snap) + "\n\n🔑 کلید رایگان GLM-4.7-Flash (ZAI_API_KEY) هنوز تنظیم نشده؛ پاسخ از هوش مصنوعی داخلی داده شد"
+
             else -> try {
-                chatViaApi(cloudCfg(), text, snap)
+                chatViaCloud(text, snap, onStreamText)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                offlineReply(text, snap) + "\n\n⚠️ ${e.message?.take(180) ?: "سرویس ابری موقتاً در دسترس نبود"}\nدر همین حال پاسخ به‌صورت آفلاین داده شد."
+                Log.e(ENGINE_TAG, "sendUserMessage cloud error", e)
+                val errText = friendlyError(e)
+                "⚠️ $errText\n\n— پاسخ پشتیبان از پایگاه دانش داخلی:\n${offlineReply(text, snap)}"
             }
         }
         chatDao.insert(ChatMsg(role = 1, text = reply))
-        // استخراج حافظه بلندمدت — بی‌صدا و موازی؛ خطا تأثیری روی پاسخ ندارد
-        if (netUp && consented) {
+        if (netUp && onlineAllowed && hasCloudAccess && !reply.startsWith("⚠️")) {
             scope.launch { runCatching { maybeExtractMemory(text, reply) } }
         }
         return reply
     }
 
-    /**
-     * تحلیل هفته (نسخهٔ ۱.۶): آمار ۷ روز اخیر جمع می‌شود؛ اگر «مدل روی دستگاه» نصب باشد
-     * تحلیل اصلی با همان مدل تولید می‌شود، در حالت آنلاین از سرویس ابری، و در نبود هر دو
-     * تحلیل قاعده‌محور داخلی (WeekAnalyzer) به‌عنوان فال‌بک نمایش داده می‌شود.
-     */
-    suspend fun weeklyAnalysisMessage(dayId: Long): String {
+    /** تحلیل هفته با GLM-4.7-Flash یا فال‌بک قاعده‌محور داخلی */
+    suspend fun weeklyAnalysisMessage(
+        dayId: Long,
+        onStreamText: (String) -> Unit = {}
+    ): String {
         chatDao.insert(ChatMsg(role = 0, text = "[تحلیل هفته] 📊"))
         val from = dayId - 6
         val settings = prefs.settingsFlow.first()
         val profile = prefs.profileFlow.first()
-        val target = profile?.targets()?.targetKcal ?: 2000.0
+        val targetKcal = profile?.targets()?.targetKcal ?: 2000.0
         val waterGoal = profile?.waterGoalMl ?: 2500
         val report = WeekAnalyzer.analyze(
             meals = mealDao.between(from, dayId),
@@ -364,7 +748,7 @@ class AiEngine(
             exercises = exerciseDao.between(from, dayId),
             weights = weightDao.between(from, dayId),
             steps = stepDao.between(from, dayId),
-            targetKcal = target,
+            targetKcal = targetKcal,
             waterGoalMl = waterGoal,
             from = from,
             to = dayId
@@ -374,18 +758,36 @@ class AiEngine(
         } else {
             val snap = snapshot(dayId)
             val question = "این آمار را مثل یک متخصص تغذیه تحلیل کن: نقاط قوت، نقاط ضعف و حداکثر سه توصیهٔ عملی و ساده بده."
+            val hasCloudAccess = hasCustomEndpoint(settings) || effectiveGlmKey().isNotBlank()
             when {
-                settings.aiConsent == "online" && connectivity.now() -> try {
-                    val cfg = cloudCfg()
-                    AiHttp.chat(
-                        cfg.baseUrl, cfg.apiKey, cfg.model,
-                        listOf(
-                            AiMsg("system", dynamicSystemPrompt(settings)),
-                            AiMsg("user", Prompts.userContext(OfflineContext.summary(snap)) + "\n\n" + report.statsText + "\n\n" + question)
+                settings.aiConsent == "online" && connectivity.now() && hasCloudAccess -> try {
+                    val sys = dynamicSystemPrompt(settings)
+                    val userPrompt = Prompts.userContext(OfflineContext.summary(snap)) + "\n\n" + report.statsText + "\n\n" + question
+                    val messages = listOf(AiMsg("system", sys), AiMsg("user", userPrompt))
+                    if (hasCustomEndpoint(settings)) {
+                        AiHttp.streamChat(
+                            baseUrl = settings.ai.baseUrl.trim(),
+                            apiKey = prefs.apiKey().trim(),
+                            model = settings.ai.model.trim(),
+                            messages = messages,
+                            maxTokens = 1100,
+                            temperature = 0.65,
+                            onPartial = onStreamText
                         )
-                    )
+                    } else {
+                        glmTextChat(
+                            settings = settings,
+                            messages = messages,
+                            maxTokens = 1400,
+                            temperature = 0.65,
+                            onPartial = onStreamText
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    report.fallback + "\n\n⚠️ سرویس ابری در دسترس نبود؛ تحلیل قاعده‌محور نمایش داده شد."
+                    Log.e(ENGINE_TAG, "weeklyAnalysisMessage cloud error", e)
+                    "⚠️ ${friendlyError(e)}\n\n${report.fallback}"
                 }
                 else -> report.fallback
             }
@@ -394,8 +796,7 @@ class AiEngine(
         return reply
     }
 
-    /** System prompt داینامیک: قواعد پایه + حافظه بلندمدت + حالت رمضان */
-    private fun dynamicSystemPrompt(settings: ir.taghziehoshmand.app.data.prefs.Settings): String {
+    private fun dynamicSystemPrompt(settings: Settings): String {
         val sb = StringBuilder(Prompts.CHAT_SYSTEM)
         Prompts.memorySection(settings.aiMemory)?.let {
             sb.append("\n").append(it).append("\n")
@@ -406,47 +807,69 @@ class AiEngine(
         return sb.toString()
     }
 
-    /** نسخهٔ ۱.۱۰: پیکربندی ابری مؤثر — کلید API از Keystore (در اولویت) وگرنه پیش‌فرض رایگان */
-    private suspend fun cloudCfg(): ir.taghziehoshmand.app.data.prefs.AiConfig {
-        val cfg = prefs.settingsFlow.first().ai.effective()
-        val vault = prefs.apiKey()
-        return cfg.copy(apiKey = vault.ifBlank { cfg.apiKey })
-    }
-
-    private suspend fun chatViaApi(cfg: ir.taghziehoshmand.app.data.prefs.AiConfig, text: String, snap: UserSnapshot): String {
+    private suspend fun chatViaCloud(
+        text: String,
+        snap: UserSnapshot,
+        onStreamText: (String) -> Unit
+    ): String {
         val settings = prefs.settingsFlow.first()
-        // تاریخچه بدون آخرین پیام — همان پیام فعلی کاربر است که پایین‌تر جداگانه اضافه می‌شود
-        // (بدون این، آخرین پیام دو بار به سرویس ابری ارسال می‌شد)؛ پنجره به ۱۲ پیام گسترش یافته (حافظه بلندتر)
-        val history = chatDao.all().first().dropLast(1).takeLast(12).map {
-            AiMsg(if (it.role == 0) "user" else "assistant", it.text)
+        val sysPrompt = dynamicSystemPrompt(settings)
+        val contextSummary = Prompts.userContext(OfflineContext.summary(snap))
+        val adaptive = adaptiveInsightText()?.let { "\n$it" } ?: ""
+        val fullSystem = "$sysPrompt\n\n$contextSummary$adaptive"
+
+        val historyRows = chatDao.all().first().dropLast(1).takeLast(12)
+        val messages = mutableListOf(AiMsg("system", fullSystem))
+        historyRows.forEach {
+            messages.add(AiMsg(if (it.role == 0) "user" else "assistant", it.text))
         }
-        val context = Prompts.userContext(OfflineContext.summary(snap))
-        val adaptive = adaptiveInsightText()?.let { "\n" + it }
-        val messages = mutableListOf(
-            AiMsg("system", dynamicSystemPrompt(settings)),
-            AiMsg("system", context + (adaptive ?: ""))
-        )
-        messages.addAll(history)
         messages.add(AiMsg("user", text))
-        return AiHttp.chat(cfg.baseUrl, cfg.apiKey, cfg.model, messages)
+        return if (hasCustomEndpoint(settings)) {
+            AiHttp.streamChat(
+                baseUrl = settings.ai.baseUrl.trim(),
+                apiKey = prefs.apiKey().trim(),
+                model = settings.ai.model.trim(),
+                messages = messages,
+                maxTokens = 1100,
+                temperature = 0.7,
+                onPartial = onStreamText
+            )
+        } else {
+            glmTextChat(
+                settings = settings,
+                messages = messages,
+                maxTokens = 1400,
+                temperature = 0.7,
+                onPartial = onStreamText
+            )
+        }
     }
 
-    /**
-     * حافظه بلندمدت (ایده ۴): هر ۴ پیام کاربر، نکات ماندگار گفتگو توسط خود مدل استخراج
-     * و به حافظه در DataStore اضافه می‌شود؛ از این پس همه پاسخ‌ها با آن شخصی می‌شوند.
-     */
     private suspend fun maybeExtractMemory(userText: String, reply: String) {
         val settings = prefs.settingsFlow.first()
         val userCount = chatDao.all().first().count { it.role == 0 }
         if (userCount % 4 != 0) return
-        val cfg = cloudCfg()
         val convo = "کاربر: $userText\nدستیار: ${reply.take(500)}"
         val out = try {
-            AiHttp.chat(cfg.baseUrl, cfg.apiKey, cfg.model,
-                listOf(AiMsg("system", Prompts.MEMORY_EXTRACT + convo)),
-                maxTokens = 200, temperature = 0.3)
-        } catch (e: Exception) {
-            return // حافظه بهینه است؛ خطا نادیده گرفته می‌شود
+            when {
+                hasCustomEndpoint(settings) -> AiHttp.chat(
+                    baseUrl = settings.ai.baseUrl.trim(),
+                    apiKey = prefs.apiKey().trim(),
+                    model = settings.ai.model.trim(),
+                    messages = listOf(AiMsg("user", Prompts.MEMORY_EXTRACT + convo)),
+                    maxTokens = 250,
+                    temperature = 0.2
+                )
+                effectiveGlmKey().isNotBlank() -> glmTextChat(
+                    settings = settings,
+                    messages = listOf(AiMsg("user", Prompts.MEMORY_EXTRACT + convo)),
+                    maxTokens = 400,
+                    temperature = 0.2
+                )
+                else -> return
+            }
+        } catch (_: Exception) {
+            return
         }
         val newLines = out.lines().map { it.trim() }.filter { it.startsWith("-") && it.length > 5 }.take(4)
         if (newLines.isEmpty()) return
@@ -459,29 +882,28 @@ class AiEngine(
     }
 
     private suspend fun offlineReply(text: String, snap: UserSnapshot): String {
-        // نسخهٔ ۱.۸: «مدل هوشمند روی دستگاه» حذف شد؛ پاسخ آفلاین از متخصص داخلی
-        // (پایگاه دانش + پایگاه دادهٔ ۳۳۹ غذایی) داده می‌شود.
-        // نسخهٔ ۱.۶: درخواست «جایگزین X چی بخورم؟» → مقایسهٔ عددی مستقیم از پایگاه داده
-        // (دقیق‌تر از پاسخ عمومی؛ حتی بدون مدل هوشمند و کاملاً آفلاین کار می‌کند)
         alternativeFromDb(text)?.let { return it }
-        val expert = OfflineExpert { q -> foodDao.search(q).first() }
+        val expert = OfflineExpert(::offlineFoodSearch)
         return expert.reply(text, snap)
     }
 
     /**
-     * پیشنهاد جایگزین مستقیم از پایگاه داده (نسخهٔ ۱.۶) — وقتی متن کاربر درخواست «جایگزین»
-     * دارد و غذا در دیتابیس پیدا می‌شود؛ این مسیر حتی بدون مدل هوشمند و بدون اینترنت هم
-     * پاسخ عددی و دقیق می‌دهد. اگر غذا یا جایگزینی پیدا نشود null برمی‌گردد تا چت‌بات عادی پاسخ دهد.
+     * پیشنهاد جایگزین مستقیم از پایگاه داده — با مرز کلمه تا واژه‌هایی مثل «خوراک»
+     * به‌خاطر کلمه «را» خراب نشوند.
      */
     private suspend fun alternativeFromDb(text: String): String? {
-        val t = text.trim()
+        val t = normFa(text)
         if (!t.contains("جایگزین") && !t.contains("بهجای") && !t.contains("به جای")) return null
         var q = t
-        listOf("جایگزین", "بهجای", "به جای", "چی", "بخورم", "برای", "من", "را", "رو", "خوبه", "بهتره", "کند", "دیگه", "دیگر", "چیه", "سالم", "کم", "کالری")
-            .forEach { q = q.replace(it, " ") }
+        listOf(
+            "جایگزین", "بهجای", "به جای", "چی", "بخورم", "برای", "من",
+            "را", "رو", "خوبه", "بهتره", "کند", "دیگه", "دیگر", "چیه", "سالم", "کم", "کالری"
+        ).forEach { stopWord ->
+            q = q.replace(Regex("(?<=^|\\s|[؟?!.،,])${Regex.escape(stopWord)}(?=$|\\s|[؟?!.،,])"), " ")
+        }
         q = q.replace(Regex("[؟?!.،,]+"), " ").replace(Regex("\\s+"), " ").trim()
         if (q.isBlank() || q.length < 2) return null
-        val food = foodDao.search(q).first().firstOrNull() ?: return null
+        val food = offlineFoodSearch(q).firstOrNull() ?: return null
         val alts = lowerCalorieAlternatives(food)
         if (alts.isEmpty()) return null
         return buildString {
@@ -494,13 +916,6 @@ class AiEngine(
         }
     }
 
-    /**
-     * پیشنهاد میان‌وعده بر اساس کالری باقی‌ماندهٔ امروز (نسخهٔ ۱.۶.۱).
-     * اگر متن کاربر درخواست میان‌وعده یا «چی بخورم» بود، پاسخ دقیق و عددی از SnackSuggester
-     * (پایگاه دادهٔ ۳۳۹ غذایی با اندازهٔ بخش واقعی) ساخته می‌شود؛ بدون مدل، بدون اینترنت
-     * و بدون تاخیر. اگر پیام دربارهٔ موضوع خاصی مثل دیابت یا «جایگزینِ» یک غذا بود،
-     * null برمی‌گردد تا همان مسیر تخصصی قبلی پاسخ دهد.
-     */
     private suspend fun snackReply(text: String, snap: UserSnapshot): String? {
         val t = text.trim()
         val trigger = t.contains("میان‌وعده") || t.contains("میان وعده") || t.contains("میانوعده") ||
@@ -515,87 +930,15 @@ class AiEngine(
         return SnackSuggester.reply(snap.remainingKcal, foodDao.pool(), settings.ramadanMode)
     }
 
-    /** تحلیل عکس غذا — نسخه چندغذایی (ایده ۱): همه غذاهای یک سفره جدا شناسایی و ثبت می‌شوند */
-    suspend fun analyzeFoodImage(imageBytes: ByteArray, dayId: Long): String {
-        val settings = prefs.settingsFlow.first()
-        chatDao.insert(ChatMsg(role = 0, text = "[تحلیل عکس غذا] 📸"))
-        // یک‌بار decode — هم برای بینایی آفلاین و هم مسیر ابری
-        val bmp = withContext(Dispatchers.IO) {
-            BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
-        }
-        if (settings.aiConsent != "online") {
-            // نسخهٔ ۱.۱۰: بدون رضایت ابری، عکس جایی فرستاده نمی‌شود
-            val snap = snapshot(dayId)
-            val expert = OfflineExpert { q -> foodDao.search(q).first() }
-            val reply = "📵 تحلیل عکس ابری فقط در حالت «ابری + آفلاین خودکار» و با رضایت شما انجام می‌شود.\n\n" +
-                "برای ثبت غذا بدون ارسال داده، از «📏 سنجش حجم با عکس» در «ثبت وعده» استفاده کنید — کاملاً آفلاین است و حجم تقریبی را تخمین می‌زند.\n\n" +
-                expert.reply("وضعیت امروز", snap)
-            chatDao.insert(ChatMsg(role = 1, text = reply))
-            return reply
-        }
-        val snap = snapshot(dayId)
-        val expert = OfflineExpert { q -> foodDao.search(q).first() }
-        if (!settings.ai.ready && prefs.apiKey().isBlank()) {
-            val reply = "تحلیل عکس به سرویس بینایی نیاز دارد (سرویس پیش‌فرض رایگان فقط متن را پشتیبانی می‌کند). در «تنظیمات → هوش مصنوعی» سرویس سازگار با OpenAI خود را وارد کنید؛ مثلاً OpenAI با مدل gpt-4o-mini یا OpenRouter با یک مدل بینایی.\n\n" +
-                "تا آن زمان: از «📏 سنجش حجم با عکس» در ثبت وعده استفاده کنید (آفلاین)، یا نام غذا را جستجو و ثبت کنید.\n\n" + expert.reply("وضعیت امروز", snap)
-            chatDao.insert(ChatMsg(role = 1, text = reply))
-            return reply
-        }
-        return try {
-            if (bmp == null) throw IllegalStateException("تصویر نامعتبر")
-            val scaled = withContext(Dispatchers.IO) { scaleForUpload(bmp) }
-            val baos = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.JPEG, 82, baos)
-            val dataUrl = "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-            val cfg = settings.ai
-            val reply = AiHttp.chat(
-                cfg.baseUrl, cfg.apiKey, cfg.model,
-                listOf(
-                    AiMsg("system", dynamicSystemPrompt(settings)),
-                    AiMsg("user", listOf(Prompts.IMAGE_ANALYSIS_MULTI, AiHttp.ImagePart(dataUrl)))
-                )
-            )
-            // ثبت خودکار هر غذای شناسایی‌شده به‌صورت جداگانه
-            val items = parseFoodItems(reply)
-            val finalReply = if (items.isNotEmpty()) {
-                // نسخهٔ ۱.۶: در حالت رمضان، وعده با پنجرهٔ سحری/افطار تعیین می‌شود
-                val mealType = mealTypeByClock(settings.ramadanMode, settings.suhoorMinute, settings.iftarMinute)
-                items.forEach { f ->
-                    mealDao.insert(
-                        MealEntry(
-                            dayId = dayId, mealType = mealType, foodId = null,
-                            name = f.name, grams = f.grams, kcal = f.kcal,
-                            protein = f.protein, carb = f.carb, fat = f.fat,
-                            source = FoodSource.AI_PHOTO
-                        )
-                    )
-                }
-                val logged = items.joinToString("\n") { "• ${it.name} — ${Fa.gram(it.grams)} گرم — ${Fa.kcal(it.kcal)} کیلوکالری" }
-                reply + "\n\n✅ هر غذا جداگانه در «ثبت وعده امروز» ذخیره شد:\n" + logged
-            } else reply
-            chatDao.insert(ChatMsg(role = 1, text = finalReply))
-            finalReply
-        } catch (e: Exception) {
-            val reply = "تحلیل عکس موفق نشد: ${e.message?.take(180) ?: "خطای ناشناخته"}\nنام غذا را دستی جستجو و ثبت کنید."
-            chatDao.insert(ChatMsg(role = 1, text = reply))
-            reply
-        }
-    }
-
-    /**
-     * وعده بر اساس ساعت روز — برای ثبت خودکار از عکس.
-     * نسخهٔ ۱.۶: در حالت رمضان با پنجرهٔ سحری/افطار هماهنگ می‌شود:
-     * شب/نزدیک سحر → صبحانه (سحری) | بعد از ساعت افطار → شام (وعدهٔ افطار) | میانهٔ روز → میان‌وعده
-     */
-    private fun mealTypeByClock(ramadan: Boolean = false, suhoorMinute: Int = 270, iftarMinute: Int = 1095): Int {
+    fun mealTypeByClock(ramadan: Boolean = false, suhoorMinute: Int = 270, iftarMinute: Int = 1095): Int {
         val h = LocalTime.now().hour
         if (ramadan) {
             val suhoorH = suhoorMinute / 60
             val iftarH = iftarMinute / 60
             return when {
-                h <= suhoorH + 1 -> MealType.BREAKFAST   // از افطارِ شب تا پایان سحر → سحری
-                h >= iftarH -> MealType.DINNER           // بعد از ساعت افطار → وعدهٔ افطار
-                else -> MealType.SNACK                   // میانهٔ روز (روزه) → میان‌وعده
+                h <= suhoorH + 1 -> MealType.BREAKFAST
+                h >= iftarH -> MealType.DINNER
+                else -> MealType.SNACK
             }
         }
         return when {
@@ -604,15 +947,6 @@ class AiEngine(
             h < 22 -> MealType.DINNER
             else -> MealType.SNACK
         }
-    }
-
-    private fun scaleForUpload(bmp: Bitmap): Bitmap {
-        val max = 1024
-        val w = bmp.width
-        val h = bmp.height
-        if (w <= max && h <= max) return bmp
-        val scale = if (w > h) max.toFloat() / w else max.toFloat() / h
-        return Bitmap.createScaledBitmap(bmp, (w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1), true)
     }
 
     /** پیشنهاد جایگزین کم‌کالری‌تر از پایگاه داده */
@@ -632,16 +966,23 @@ class AiEngine(
         else -> a == b
     }
 
-    companion object {
+    fun friendlyError(e: Throwable): String {
+        if (e is AiHttp.AiServiceException) return e.message ?: "خطا در سرویس هوش مصنوعی"
+        return gemini.friendlyError(e)
+    }
 
+    companion object {
         /**
-         * پارس خطوط «غذا N:» از پاسخ مدل (تحلیل عکس چندغذایی و استخراج صوتی).
-         * اعداد فارسی/عربی به لاتین تبدیل می‌شوند؛ آیتم بدون کالری نادیده گرفته می‌شود.
+         * پارس خطوط «غذا N:» از پاسخ مدل — مقاوم در برابر پیشوندهای مارک‌داون مثل - یا * یا **
          */
         fun parseFoodItems(reply: String): List<ParsedFood> {
             val items = mutableListOf<ParsedFood>()
             for (raw in reply.lines()) {
-                val line = Fa.latin(raw.trim())
+                val cleaned = raw.trim()
+                    .replace(Regex("^[\\-*•\\d.()\\s*]+(?=غذا)"), "")
+                    .replace("**", "")
+                    .trim()
+                val line = Fa.latin(cleaned)
                 if (!line.startsWith("غذا")) continue
                 val body = line.substringAfter(":", "").trim()
                 if (body.isBlank()) continue
@@ -659,7 +1000,7 @@ class AiEngine(
                     .trimEnd('-', '–', ' ').trim()
                 if (name.isBlank()) continue
                 items.add(ParsedFood(name = name, grams = if (grams > 0) grams else 100.0, kcal = kcal, protein = protein, carb = carb, fat = fat))
-                if (items.size >= 8) break // سقف منطقی برای یک عکس/جمله
+                if (items.size >= 8) break
             }
             return items
         }

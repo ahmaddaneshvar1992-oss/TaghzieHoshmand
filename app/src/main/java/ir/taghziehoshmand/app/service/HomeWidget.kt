@@ -80,10 +80,15 @@ class HomeWidgetProvider : AppWidgetProvider() {
             val remaining = target - kcal
             val kcalPct = ((kcal / target.coerceAtLeast(1.0)) * 100).toInt().coerceIn(0, 100)
             val waterPct = ((water.toDouble() / waterGoal.coerceAtLeast(1)) * 100).toInt().coerceIn(0, 100)
-            val budgetFa = if (remaining > 1.0)
+            val access = runCatching { container.billing.currentAccessStatus(today) }.getOrNull()
+            val canLog = access?.canLogFoodAndWater ?: true
+            val budgetFa = if (!canLog) {
+                "🔒 مهلت ۲ روزه تمام شد • خرید اشتراک"
+            } else if (remaining > 1.0) {
                 "بودجهٔ کالری: ${Fa.kcal(remaining)} باقی‌مانده"
-            else
+            } else {
                 "بودجهٔ کالری امروز کامل شد ✅"
+            }
 
             val views = RemoteViews(context.packageName, R.layout.widget_home).apply {
                 // حلقه‌های پیشرفت — رسم Bitmap با کمان درصد از بالای حلقه
@@ -92,13 +97,29 @@ class HomeWidgetProvider : AppWidgetProvider() {
                 setTextViewText(R.id.widget_water_ring_text, "${Fa.num(waterPct)}٪")
                 setTextViewText(R.id.widget_kcal_ring_text, "${Fa.num(kcalPct)}٪")
                 setTextViewText(R.id.widget_title, "تغذیه هوشمند")
-                setTextViewText(R.id.widget_water, "آب: ${Fa.num(water)} از ${Fa.num(waterGoal)} میلی‌لیتر")
-                setTextViewText(R.id.widget_kcal, budgetFa)
-                // دکمهٔ ثبت سریع آب — یک لیوان ۲۵۰ میلی‌لیتری بدون باز کردن اپ
-                val addPi = PendingIntent.getBroadcast(
-                    context, 777001, Intent(context, WidgetWaterReceiver::class.java),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                setTextViewText(
+                    R.id.widget_water,
+                    if (canLog) "آب: ${Fa.num(water)} از ${Fa.num(waterGoal)} میلی‌لیتر"
+                    else "🔒 ثبت آب قفل شده • نیازمند اشتراک"
                 )
+                setTextViewText(R.id.widget_kcal, budgetFa)
+                // دکمهٔ ثبت سریع آب — در دوره فعال یک لیوان اضافه می‌کند و پس از انقضا اپ را باز می‌کند
+                val addPi = if (canLog) {
+                    PendingIntent.getBroadcast(
+                        context, 777001, Intent(context, WidgetWaterReceiver::class.java),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                } else {
+                    PendingIntent.getActivity(
+                        context, 777001,
+                        Intent(context, MainActivity::class.java).apply {
+                            putExtra("nav_target", "water")
+                            putExtra("nav_seq", System.currentTimeMillis())
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        },
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                }
                 setOnClickPendingIntent(R.id.widget_water_add, addPi)
                 // دکمهٔ ثبت غذا → باز شدن اپ مستقیم روی صفحهٔ ثبت غذا
                 val foodPi = PendingIntent.getActivity(
@@ -167,7 +188,18 @@ class WidgetWaterReceiver : BroadcastReceiver() {
             try {
                 val container = TaghzieApp.container(context)
                 val today = DayUtil.today()
-                container.waterDao.insert(WaterLog(dayId = today, ml = 250))
+                val access = container.billing.currentAccessStatus(today)
+                if (access.canLogFoodAndWater) {
+                    container.waterDao.insert(WaterLog(dayId = today, ml = 250))
+                } else {
+                    context.startActivity(
+                        Intent(context, MainActivity::class.java).apply {
+                            putExtra("nav_target", "water")
+                            putExtra("nav_seq", System.currentTimeMillis())
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        }
+                    )
+                }
                 val manager = context.getSystemService<AppWidgetManager>()
                 if (manager != null) {
                     val ids = manager.getAppWidgetIds(ComponentName(context, HomeWidgetProvider::class.java))

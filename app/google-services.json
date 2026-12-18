@@ -1,0 +1,84 @@
+{
+  "project_info": {
+    "project_number": "744000068277",
+    "project_id": "gen-lang-client-0685110706",
+    "storage_bucket": "gen-lang-client-0685110706.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:744000068277:android:ddeacec45a4d7866d23cfc",
+        "android_client_info": {
+          "package_name": "com.aistudio.salemyar.kvnqtx"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "744000068277-8pjljf18uicu4klamcqt5l5gg47nllgl.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.salemyar.kvnqtx",
+            "certificate_hash": "9794ea1ca9f275a1cf49ac24b5b1ed2756445ad0"
+          }
+        },
+        {
+          "client_id": "744000068277-a640civr6bl9lnr1fbnpg7k29p4emm95.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC9qhF1xciGcfWan1gDizi51-n4vwo2o2Y"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "744000068277-a640civr6bl9lnr1fbnpg7k29p4emm95.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:744000068277:android:21693d187bd7c191d23cfc",
+        "android_client_info": {
+          "package_name": "ir.taghziehoshmand.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "744000068277-obp45sk8gjuj6g70aki7b4u0eje44s1l.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "ir.taghziehoshmand.app",
+            "certificate_hash": "31301d50ca8ede907c540f671290c4437dc90ea8"
+          }
+        },
+        {
+          "client_id": "744000068277-a640civr6bl9lnr1fbnpg7k29p4emm95.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC9qhF1xciGcfWan1gDizi51-n4vwo2o2Y"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "744000068277-a640civr6bl9lnr1fbnpg7k29p4emm95.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

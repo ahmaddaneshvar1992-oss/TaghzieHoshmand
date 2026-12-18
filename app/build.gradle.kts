@@ -6,6 +6,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
+    id("com.google.gms.google-services")
 }
 
 // ===== امضای ثابت نسخه‌ها (رفع مشکل «حذف و نصب مجدد پس از هر آپدیت» — نسخه ۱.۵.۲) =====
@@ -26,26 +27,47 @@ android {
         applicationId = "ir.taghziehoshmand.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "1.10.5"
+        versionCode = 24
+        versionName = "1.11.0"
         resourceConfigurations += listOf("fa")
         vectorDrawables { useSupportLibrary = true }
-        // کتابخانهٔ اجرای مدل هوشمند فقط برای CPUهای واقعی موبایل (کنترل حجم APK) — نسخهٔ ۱.۵.۳
-        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
+        // کتابخانهٔ اجرای مدل هوشمند (شامل x86/x86_64 برای اجرای شبیه‌ساز)
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64") }
+
+        val envFile = rootProject.file(".env")
+        val envProps = mutableMapOf<String, String>()
+        if (envFile.exists()) {
+            envFile.readLines().forEach { line ->
+                val trimmed = line.trim()
+                if (trimmed.isNotEmpty() && !trimmed.startsWith("#") && trimmed.contains("=")) {
+                    val idx = trimmed.indexOf('=')
+                    val k = trimmed.substring(0, idx).trim()
+                    val v = trimmed.substring(idx + 1).trim().trim('"', '\'')
+                    envProps[k] = v
+                }
+            }
+        }
+        val rawZaiKey = (envProps["ZAI_API_KEY"] ?: System.getenv("ZAI_API_KEY") ?: "")
+            .takeIf { it.isNotBlank() && it != "YOUR_ZAI_API_KEY" }
+            ?: ""
+        val escapedZaiKey = rawZaiKey.replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "ZAI_API_KEY", "\"$escapedZaiKey\"")
     }
 
-    // جداسازی ABI (نسخهٔ ۱.۷): به‌جای یک APK کامل، هر گوشی فقط کتابخانه‌های معماری خودش را
-    // می‌گیرد — arm64-v8a تقریباً نصف حجم؛ فایل universal هم برای سازگاری کامل تولید می‌شود.
+    // جداسازی ABI غیرفعال شده تا app-debug.apk در مسیر استاندارد تولید شود
     splits {
         abi {
-            isEnable = true
-            reset()
-            include("armeabi-v7a", "arm64-v8a")
-            isUniversalApk = true
+            isEnable = false
         }
     }
 
     signingConfigs {
+        create("debugConfig") {
+            storeFile = file("${rootDir}/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         create("appKey") {
             storeFile = keystoreFile
             storePassword = "TaghzieUpdate2026"
@@ -56,7 +78,7 @@ android {
     }
 
     buildTypes {
-        debug { signingConfig = signingConfigs.getByName("appKey") }
+        debug { signingConfig = signingConfigs.getByName("debugConfig") }
         release {
             // نسخهٔ ۱.۹: بیلد Release واقعی — R8 + فشرده‌سازی منابع (رفع debuggable و dex ۳۵ مگابایتی)
             isMinifyEnabled = true
@@ -70,9 +92,26 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     packaging {
         resources.excludes += setOf("META-INF/AL2.0", "META-INF/LGPL2.1", "META-INF/LICENSE*", "META-INF/NOTICE*")
+        jniLibs {
+            useLegacyPackaging = true
+            excludes += setOf("lib/armeabi/**", "lib/mips/**", "lib/mips64/**")
+        }
+    }
+}
+
+// حذف کتابخانه‌های شبیه‌ساز (x86/x86_64) فقط در خروجی انتشار (Release) برای کاهش چشمگیر حجم کافه‌بازار
+// در نسخهٔ Debug حفظ می‌شوند تا شبیه‌ساز همچنان بدون مشکل اجرا شود.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.jniLibs.excludes.addAll(
+            listOf("lib/x86/**", "lib/x86_64/**")
+        )
     }
 }
 
@@ -82,6 +121,7 @@ dependencies {
 
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
     implementation("androidx.activity:activity-compose:1.9.2")
 
@@ -100,6 +140,9 @@ dependencies {
 
     // تنظیمات کاربر
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+
+    // پرداخت درون‌برنامه‌ای کافه‌بازار (Poolakey)
+    implementation("com.github.cafebazaar.Poolakey:poolakey:2.2.0")
 
     // یادآورها و کارهای پس‌زمینه
     implementation("androidx.work:work-runtime-ktx:2.9.1")
@@ -127,6 +170,19 @@ dependencies {
     // موتور تشخیص گفتار کاملاً آفلاین فارسی (Vosk — مدل اختیاری ~۱٫۷ گیگابایت) — نسخهٔ ۱.۵.۳
     implementation("com.alphacephei:vosk-android:0.3.47")
     implementation("net.java.dev.jna:jna:5.13.0@aar")
+
+    // Firebase AI Logic + App Check + Firestore + Google Auth
+    implementation(platform("com.google.firebase:firebase-bom:34.12.0"))
+    implementation("com.google.firebase:firebase-ai")
+    implementation("com.google.firebase:firebase-appcheck-recaptcha:19.2.1")
+    implementation("com.google.firebase:firebase-appcheck-debug")
+    implementation("com.google.firebase:firebase-firestore")
+    implementation("com.google.firebase:firebase-auth")
+
+    // ورود با حساب گوگل (Jetpack Credential Manager)
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

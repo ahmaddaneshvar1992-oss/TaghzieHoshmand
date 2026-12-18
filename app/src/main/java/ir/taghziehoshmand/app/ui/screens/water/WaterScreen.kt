@@ -1,7 +1,16 @@
 package ir.taghziehoshmand.app.ui.screens.water
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,11 +19,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -24,24 +32,35 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import ir.taghziehoshmand.app.TaghzieApp
+import ir.taghziehoshmand.app.billing.AiAccessStatus
 import ir.taghziehoshmand.app.core.DayUtil
 import ir.taghziehoshmand.app.core.Fa
 import ir.taghziehoshmand.app.core.JalaliDate
@@ -49,15 +68,17 @@ import ir.taghziehoshmand.app.core.SmartWaterGoal
 import ir.taghziehoshmand.app.data.model.WaterLog
 import ir.taghziehoshmand.app.ui.components.CurvedHeader
 import ir.taghziehoshmand.app.ui.components.EmptyState
-import ir.taghziehoshmand.app.ui.components.RingProgress
-import ir.taghziehoshmand.app.ui.theme.Navy
+import ir.taghziehoshmand.app.ui.components.TrialExpiredPaywallGate
+import ir.taghziehoshmand.app.ui.components.WaterWaveOrb
+import ir.taghziehoshmand.app.ui.theme.Amber
+import ir.taghziehoshmand.app.ui.theme.BlueWater
 import ir.taghziehoshmand.app.ui.theme.Teal
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
-import kotlinx.coroutines.flow.first
 
 /** پیگیری مصرف آب روزانه — با هدف آبِ هوشمند (نسخهٔ ۱.۶.۱) */
 @Composable
@@ -66,6 +87,24 @@ fun WaterScreen(nav: NavHostController) {
     val scope = rememberCoroutineScope()
     val today = DayUtil.today()
 
+    val accessStatus by container.billing.accessStatusFlow(today).collectAsState(initial = AiAccessStatus())
+    if (!accessStatus.canLogFoodAndWater) {
+        TrialExpiredPaywallGate(
+            headerTitle = "مصرف آب",
+            featureName = "ثبت مصرف آب",
+            showBack = true,
+            onBack = {
+                if (!nav.popBackStack()) {
+                    nav.navigate(ir.taghziehoshmand.app.ui.Routes.HOME) {
+                        popUpTo(0) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+            }
+        )
+        return
+    }
+
     val logs by container.waterDao.byDay(today).collectAsState(initial = emptyList())
     val totalMl by container.waterDao.totalMl(today).collectAsState(initial = 0)
     val profile by container.prefs.profileFlow.collectAsState(initial = null)
@@ -73,8 +112,11 @@ fun WaterScreen(nav: NavHostController) {
     var customDialog by remember { mutableStateOf(false) }
     var customMl by remember { mutableStateOf("") }
     var ramadanSaved by remember { mutableStateOf(false) }
+    var splashEventId by remember { mutableIntStateOf(0) }
+    var lastAddedMl by remember { mutableIntStateOf(0) }
     val settings by container.prefs.settingsFlow.collectAsState(initial = ir.taghziehoshmand.app.data.prefs.Settings())
     val appContext = LocalContext.current
+    val haptic = LocalHapticFeedback.current
 
     // هدف آبِ هوشمند (نسخهٔ ۱.۶.۱): به‌جای عدد ثابت، عددِ درست برای همان روز —
     // پایهٔ وزن (آخرین وزن ثبت‌شده یا پروفایل) + بونوس کالری ورزش امروز + بونوس گرمای فصل
@@ -91,6 +133,9 @@ fun WaterScreen(nav: NavHostController) {
     val goal = smart.totalMl
 
     fun add(ml: Int) {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        lastAddedMl = ml
+        splashEventId++
         scope.launch {
             container.waterDao.insert(WaterLog(dayId = today, ml = ml))
             // ویجت صفحه اصلی هم همگام شود
@@ -103,7 +148,14 @@ fun WaterScreen(nav: NavHostController) {
             title = "مصرف آب",
             subtitle = "${JalaliDate.full(DayUtil.date(today))} — هدف: ${Fa.num(goal)} میلی‌لیتر",
             showBack = true,
-            onBack = { nav.popBackStack() }
+            onBack = {
+                if (!nav.popBackStack()) {
+                    nav.navigate(ir.taghziehoshmand.app.ui.Routes.HOME) {
+                        popUpTo(0) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+            }
         )
         Column(
             Modifier
@@ -111,27 +163,16 @@ fun WaterScreen(nav: NavHostController) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
         ) {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
 
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                RingProgress(
-                    progress = totalMl.toFloat() / goal.coerceAtLeast(1),
-                    modifier = Modifier.size(210.dp),
-                    strokeWidth = 18.dp,
-                    color = Teal,
-                    trackColor = Color(0xFFE1EEF5)
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("💧", fontSize = 30.sp)
-                        Text(Fa.num(totalMl), fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Navy)
-                        Text("از ${Fa.num(goal)} میلی‌لیتر", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            "${Fa.num((totalMl * 100 / goal.coerceAtLeast(1)).coerceAtMost(100))}٪",
-                            color = Teal,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
+                WaterWaveOrb(
+                    totalMl = totalMl,
+                    goalMl = goal,
+                    splashEventId = splashEventId,
+                    lastAddedMl = lastAddedMl,
+                    size = 224.dp
+                )
             }
 
             Spacer(Modifier.height(16.dp))
@@ -148,7 +189,7 @@ fun WaterScreen(nav: NavHostController) {
                         Text(
                             "هدف آبِ هوشمند امروز: ${Fa.num(smart.totalMl)} میلی‌لیتر",
                             fontWeight = FontWeight.Bold,
-                            color = Navy
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                     Spacer(Modifier.height(6.dp))
@@ -173,22 +214,30 @@ fun WaterScreen(nav: NavHostController) {
 
             Spacer(Modifier.height(16.dp))
 
-            // دکمه‌های افزودن سریع
+            // دکمه‌های افزودن سریع با افکت موج و پرش تعاملی
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                WaterButton("لیوان", "🥛", 250, Modifier.weight(1f)) { add(250) }
-                WaterButton("بطری", "🍶", 500, Modifier.weight(1f)) { add(500) }
-                WaterButton("پارچ", "🫗", 750, Modifier.weight(1f)) { add(750) }
+                WaterButton("لیوان", "🥛", 250, Modifier.weight(1f).testTag("water_add_250_button")) { add(250) }
+                WaterButton("بطری", "🍶", 500, Modifier.weight(1f).testTag("water_add_500_button")) { add(500) }
+                WaterButton("پارچ", "🫗", 750, Modifier.weight(1f).testTag("water_add_750_button")) { add(750) }
             }
             Spacer(Modifier.height(10.dp))
-            Box(
-                Modifier
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = BlueWater.copy(alpha = 0.10f),
+                border = BorderStroke(1.dp, BlueWater.copy(alpha = 0.28f)),
+                modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp))
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(16.dp))
                     .clickable { customDialog = true }
-                    .padding(vertical = 14.dp),
-                contentAlignment = Alignment.Center
+                    .testTag("water_custom_button")
             ) {
-                Text("➕ مقدار دلخواه...", color = Teal, fontWeight = FontWeight.Bold)
+                Box(
+                    Modifier.padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("➕ مقدار دلخواه...", color = BlueWater, fontWeight = FontWeight.Bold)
+                }
             }
 
             Spacer(Modifier.height(16.dp))
@@ -197,13 +246,13 @@ fun WaterScreen(nav: NavHostController) {
             if (settings.ramadanMode) {
                 Card(
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF7ED))
+                    colors = CardDefaults.cardColors(containerColor = Amber.copy(alpha = 0.14f))
                 ) {
                     Column(Modifier.padding(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("🕌", fontSize = 18.sp)
                             Spacer(Modifier.width(8.dp))
-                            Text("توزیع آب در رمضان", fontWeight = FontWeight.Bold, color = Navy)
+                            Text("توزیع آب در رمضان", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -276,7 +325,7 @@ fun WaterScreen(nav: NavHostController) {
                             else if (totalMl < goal) "خوب پیش رفته‌اید؛ ادامه دهید تا هدف کامل شود."
                             else "هدف آب امروز کامل شد؛ عالی بود! 🎉",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Navy,
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -320,7 +369,7 @@ fun WaterScreen(nav: NavHostController) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(120.dp))
+            Spacer(Modifier.height(24.dp))
         }
     }
 
@@ -353,19 +402,81 @@ fun WaterScreen(nav: NavHostController) {
 }
 
 @Composable
-private fun WaterButton(label: String, emoji: String, ml: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(
-        modifier
-            .height(92.dp)
-            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
-            .clickable { onClick() }
-            .padding(8.dp),
-        contentAlignment = Alignment.Center
+private fun WaterButton(
+    label: String,
+    emoji: String,
+    ml: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.93f else 1f,
+        animationSpec = spring(dampingRatio = 0.52f, stiffness = 420f),
+        label = "waterBtnScale_$ml"
+    )
+    var tapCount by remember { mutableIntStateOf(0) }
+    val burstAnim = remember { Animatable(0f) }
+
+    LaunchedEffect(tapCount) {
+        if (tapCount == 0) return@LaunchedEffect
+        burstAnim.snapTo(0f)
+        burstAnim.animateTo(1f, tween(durationMillis = 520, easing = FastOutSlowInEasing))
+    }
+
+    Surface(
+        modifier = modifier
+            .scale(scale)
+            .heightIn(min = 98.dp)
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(color = BlueWater)
+            ) {
+                tapCount++
+                onClick()
+            },
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, BlueWater.copy(alpha = if (pressed) 0.55f else 0.24f)),
+        shadowElevation = if (pressed) 1.dp else 3.dp
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(emoji, fontSize = 22.sp)
-            Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
-            Text("${Fa.num(ml)} میلی‌لیتر", fontSize = 10.sp, color = Teal, fontWeight = FontWeight.Bold)
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val b = burstAnim.value
+                if (b > 0f && b < 1f) {
+                    drawCircle(
+                        color = BlueWater.copy(alpha = (1f - b) * 0.34f),
+                        radius = size.minDimension * 0.72f * b,
+                        style = Stroke(width = 3.dp.toPx() * (1f - b))
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.padding(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(emoji, fontSize = 24.sp)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    label,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "+${Fa.num(ml)} میلی‌لیتر",
+                    fontSize = 10.5.sp,
+                    color = BlueWater,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

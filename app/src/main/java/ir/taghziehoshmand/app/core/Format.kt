@@ -25,6 +25,15 @@ object Fa {
 
     fun gram(v: Double): String = d(v, 0)
 
+    /** قالب‌بندی سه‌رقمی اعداد با جداکننده فارسی (مثلاً ۲۵۰٬۰۰۰) */
+    fun grouped(amount: Int): String {
+        val formatted = String.format(java.util.Locale.US, "%,d", amount).replace(',', '٬')
+        return num(formatted)
+    }
+
+    /** مبلغ با واحد تومان (مثلاً ۲۵۰٬۰۰۰ تومان) */
+    fun toman(amount: Int): String = "${grouped(amount)} تومان"
+
     /** تبدیل ارقام فارسی/عربی به لاتین + علامت اعشار فارسی — برای پارس خروجی مدل AI */
     fun latin(s: String): String {
         val sb = StringBuilder(s.length)
@@ -61,3 +70,34 @@ object DayUtil {
         return dayId - back
     }
 }
+
+/** نرمال‌سازی و اعتبارسنجی شماره موبایل (بدون نیاز به پیامک تأیید) */
+object PhoneUtil {
+    private val irMobileRegex = Regex("^09\\d{9}$")
+
+    fun filterPhoneInput(raw: String): String {
+        val latin = Fa.latin(raw)
+        val digits = latin.filter { it.isDigit() }
+        return digits.take(13)
+    }
+
+    fun normalizeIranianMobile(raw: String): String {
+        val digits = Fa.latin(raw).filter { it.isDigit() }
+        return when {
+            digits.startsWith("0098") && digits.length >= 14 -> "0" + digits.drop(4).take(10)
+            digits.startsWith("98") && digits.length == 12 -> "0" + digits.drop(2)
+            digits.startsWith("9") && digits.length == 10 -> "0$digits"
+            else -> digits.take(11)
+        }
+    }
+
+    fun isValidIranianMobile(raw: String): Boolean =
+        irMobileRegex.matches(normalizeIranianMobile(raw))
+
+    fun formatForDisplay(raw: String): String {
+        val norm = normalizeIranianMobile(raw)
+        if (!irMobileRegex.matches(norm)) return Fa.num(raw)
+        return Fa.num("${norm.substring(0, 4)} ${norm.substring(4, 7)} ${norm.substring(7, 11)}")
+    }
+}
+

@@ -23,34 +23,69 @@ data class ParsedFood(
 
 object VoiceParser {
 
-    /** نرمال‌سازی: حروف عربی→فارسی، نیم‌فاصله→فاصله، فشردگی فاصله‌ها */
+    /** نرمال‌سازی: حروف عربی→فارسی، نیم‌فاصله→فاصله، حذف کشیدگی، فشردگی فاصله‌ها */
     private fun norm(s: String): String = s
         .replace('\u200c', ' ')
+        .replace("ـ", "")
         .replace('ي', 'ی').replace('ك', 'ک').replace('ة', 'ه')
         .replace('أ', 'ا').replace('إ', 'ا').replace('ؤ', 'و').replace('ئ', 'ی')
         .replace(Regex("\\s+"), " ").trim()
 
+    /** هم‌سان‌سازی اصطلاحات محاوره‌ای گفتاری فارسی به نام‌های استاندارد پایگاه غذایی */
+    private fun expandSynonyms(s: String): String {
+        var out = " $s "
+        val replacements = listOf(
+            "یه دونه" to "1 عدد",
+            "یه دانه" to "1 عدد",
+            "دوتا" to "2 تا",
+            "سه تا" to "3 تا",
+            "چهار تا" to "4 تا",
+            "پنج تا" to "5 تا",
+            "تخم مرغ سرخ شده" to "تخم مرغ سرخ شده",
+            "تخم مرغ سرخ کرده" to "تخم مرغ سرخ شده",
+            "تخم مرغ نیمرو" to "نیمرو",
+            "گوجه فرنگی سرخ شده" to "گوجه فرنگی سرخ شده",
+            "گوجه سرخ شده" to "گوجه فرنگی سرخ شده",
+            "گوجه سرخ کرده" to "گوجه فرنگی سرخ شده",
+            "سیب زمینی سرخ شده" to "سیب زمینی سرخ کرده خانگی",
+            "سیب زمینی سرخ کرده" to "سیب زمینی سرخ کرده خانگی",
+            "قورمه سبزی" to "قرمه سبزی",
+            "قیمه بادمجون" to "خورش قیمه بادمجان",
+            "قیمه بادمجان" to "خورش قیمه بادمجان",
+            "پیاز داغ" to "پیاز داغ",
+            "نون" to "نان"
+        )
+        for ((from, to) in replacements) {
+            out = out.replace(Regex("(^| )" + Regex.escape(from) + "(?= |$)"), "$1$to")
+        }
+        return norm(out)
+    }
+
     /** واژه‌های کمیت — ترکیبی‌ها اول */
     private val qtyWords: List<Pair<String, Double>> = listOf(
         "دو و نیم" to 2.5, "یک و نیم" to 1.5, "یه و نیم" to 1.5,
-        "نیم" to 0.5, "نصف" to 0.5, "ربع" to 0.25,
+        "سه چهارم" to 0.75, "دو سوم" to 0.67, "یک سوم" to 0.33,
+        "یکم" to 0.5, "کمی" to 0.5, "نیم" to 0.5, "نصف" to 0.5, "ربع" to 0.25,
         "یه" to 1.0, "یک" to 1.0, "دو" to 2.0, "سه" to 3.0, "چهار" to 4.0,
         "پنج" to 5.0, "شش" to 6.0, "هفت" to 7.0, "هشت" to 8.0, "ده" to 10.0
     )
 
     /** واحد‌های حجم → گرم تقریبی؛ ترکیبی‌ها اول. مقدار -۱ یعنی «سیروینگ استاندارد غذایی» */
     private val unitGrams: List<Pair<String, Double>> = listOf(
-        "قاشق غذاخوری" to 15.0, "قاشق چای خوری" to 7.0, "قاشق سرپول" to 10.0,
+        "قاشق غذاخوری" to 15.0, "قاشق چای خوری" to 7.0, "قاشق مرباخوری" to 7.0, "قاشق سرپر" to 15.0, "قاشق" to 15.0,
         "کف دست" to 100.0, "مشتی" to 30.0, "مشت" to 30.0,
         "بشقاب" to 350.0, "پشقاب" to 350.0, "کاسه" to 250.0, "ظرف" to 400.0,
-        "لیوان" to 240.0, "استکان" to 200.0, "پیمانه" to 200.0, "پیاله" to 200.0,
+        "لیوان" to 240.0, "استکان" to 200.0, "فنجان" to 180.0, "پیمانه" to 200.0, "پیاله" to 200.0,
+        "قوطی" to 330.0, "بطری" to 300.0,
         "سیخ" to 120.0, "تکه" to 60.0, "برش" to 50.0, "حبه" to 5.0, "قطعه" to 60.0,
-        "عدد" to -1.0, "دانه" to -1.0
+        "پرس" to -1.0, "عدد" to -1.0, "دانه" to -1.0, "دونه" to -1.0
     )
 
     /** واژه‌های پرتکرار غیرغذایی که قبل از تطبیق از جمله پاک می‌شوند */
     private val fillers = listOf(
-        "می خوردم", "می خورم", "می خورد", "خوردم", "خورد", "بخورم", "بخور",
+        "صبحانه خوردم", "ناهار خوردم", "شام خوردم",
+        "می خوردم", "می خورم", "می خورد", "میخوردم", "میخورم", "خوردم", "خورد", "بخورم", "بخور",
+        "میل کردم", "زدم", "نوشیدم", "خورده ام",
         "امروز", "صبحانه", "صبح", "ناهار", "شام", "میان وعده", "میان وعده ام",
         "داشتم", "مقدار", "حدود", "تقریبا", "فقط", "لطفا", "ثبت", "کن",
         "را", "رو", "هم", "که", "با", "برای", "کم", "زیاد", "سفارش", "دادم",
@@ -63,7 +98,7 @@ object VoiceParser {
      * جداگانه به یک غذای پایگاه داده تطبیق داده می‌شود.
      */
     fun parse(text: String, foods: List<Food>): List<ParsedFood> {
-        val clean = norm(Fa.latin(text))
+        val clean = expandSynonyms(norm(Fa.latin(text)))
         if (clean.isBlank()) return emptyList()
         val segments = clean.split(Regex("\\s+و\\s+|\\s+با\\s+|[،,؛;]"))
             .map { it.trim() }
@@ -103,11 +138,12 @@ object VoiceParser {
         var unitLabel: String? = null
         var unitG = -1.0
         for ((u, g) in unitGrams) {
-            val i = work.indexOf(u)
-            if (i >= 0) {
+            val match = Regex("(^| )" + Regex.escape(u) + "(?= |$)").find(work)
+            if (match != null) {
                 unitLabel = u
                 unitG = g
-                work = work.removeRange(i, i + u.length)
+                val start = match.range.first + match.groupValues[1].length
+                work = work.removeRange(start, match.range.last + 1)
                 break
             }
         }
@@ -129,7 +165,7 @@ object VoiceParser {
 
         val f = grams / 100.0
         return ParsedFood(
-            name = food.name + (unitLabel?.takeIf { it != "عدد" && it != "دانه" }?.let { " ($it)" } ?: ""),
+            name = food.name + (unitLabel?.takeIf { it !in setOf("عدد", "دانه", "دونه", "پرس") }?.let { " ($it)" } ?: ""),
             grams = grams,
             kcal = food.kcal100 * f,
             protein = food.protein100 * f,
@@ -142,16 +178,18 @@ object VoiceParser {
     private fun matchIn(query: String, foods: List<Food>): Food? {
         val q = norm(query)
         if (q.isBlank()) return null
+        val qt = q.split(' ').filter { it.length > 1 }.toSet()
         var best: Food? = null
         var bestScore = 0.0
         for (f in foods) {
             val fn = norm(f.name)
             if (fn.isBlank()) continue
+            val ft = fn.split(' ').filter { it.length > 1 }.toSet()
             val s = when {
                 q == fn -> 1.0
-                containsWord(q, fn) -> 0.85
-                containsWord(fn, q) -> 0.8
-                else -> tokenScore(q, fn)
+                containsWord(q, fn) -> 0.94
+                containsWord(fn, q) -> (0.88 - ((ft.size - qt.size).coerceAtLeast(0) * 0.03)).coerceAtLeast(0.65)
+                else -> tokenScore(qt, ft)
             }
             if (s > bestScore) {
                 bestScore = s
@@ -161,13 +199,12 @@ object VoiceParser {
         return if (bestScore >= 0.5) best else null
     }
 
-    /** تطبیق کلمه‌به‌کلمه با پوشانی نسبت به نام کوتاه‌تر */
-    private fun tokenScore(q: String, fn: String): Double {
-        val qt = q.split(' ').filter { it.length > 1 }.toSet()
-        val ft = fn.split(' ').filter { it.length > 1 }.toSet()
+    /** تطبیق متوازن کلمه‌به‌کلمه (Dice) برای جلوگیری از خطای نام‌های چندکلمه‌ای */
+    private fun tokenScore(qt: Set<String>, ft: Set<String>): Double {
         if (qt.isEmpty() || ft.isEmpty()) return 0.0
         val inter = qt.count { it in ft }
-        return inter.toDouble() / minOf(qt.size, ft.size).toDouble()
+        if (inter == 0) return 0.0
+        return (2.0 * inter.toDouble()) / (qt.size + ft.size).toDouble()
     }
 
     /** شامل بودن دقیق کلمه (نه زیررشتهٔ ناقص) — برای جلوگیری از تطبیق نادرست */

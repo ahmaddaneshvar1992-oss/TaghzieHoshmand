@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.content.Context
 import androidx.core.content.getSystemService
 import ir.taghziehoshmand.app.ai.AiEngine
+import ir.taghziehoshmand.app.billing.BillingManager
+import ir.taghziehoshmand.app.cloud.CloudBackupRepository
 import ir.taghziehoshmand.app.data.db.AppDatabase
 import ir.taghziehoshmand.app.data.prefs.UserPrefs
 import ir.taghziehoshmand.app.data.repo.FoodCatalog
@@ -46,10 +48,13 @@ class AppContainer(context: Context) {
     val export: ExportManager by lazy { ExportManager(context, db, prefs) }
     val healthConnect: HealthConnectSync by lazy { HealthConnectSync(context, db, prefs) }
     val reminders: ReminderScheduler by lazy { ReminderScheduler(context, reminderDao) }
+    val cloudBackup: CloudBackupRepository by lazy { CloudBackupRepository(context, db, prefs) }
+    val billing: BillingManager by lazy { BillingManager(context) }
 
     init {
-        appScope.launch { catalog.seedFoods(foodDao) }
-        appScope.launch { reminders.rescheduleAll() }
+        appScope.launch { runCatching { catalog.seedFoods(foodDao) } }
+        appScope.launch { runCatching { reminders.rescheduleAll() } }
+        appScope.launch { runCatching { billing.ensureTrialStarted() } }
         // نسخهٔ ۱.۱۰: مهاجرت کلید API متن‌باز قدیمی به Keystore
         appScope.launch { runCatching { prefs.migrateLegacyApiKey() } }
         // نسخهٔ ۱.۹: پاکسازی ردیف‌های عکس‌هایی که فایل‌شان دیگر روی گوشی نیست (پس از ریستور/انتقال دستگاه)
@@ -85,6 +90,9 @@ class TaghzieApp : Application() {
                     ir.taghziehoshmand.app.service.SmartMealReminder.schedule(this@TaghzieApp)
                 } else if (s.periodicReminder) {
                     ir.taghziehoshmand.app.service.PeriodicReminder.schedule(this@TaghzieApp)
+                }
+                if (s.autoCloudBackup && container.connectivity.now()) {
+                    container.cloudBackup.backupIfAutoDue()
                 }
             }
         }

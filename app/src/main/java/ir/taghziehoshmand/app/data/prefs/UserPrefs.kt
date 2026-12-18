@@ -39,13 +39,27 @@ data class UserProfile(
     val fatG: Double = 0.0,
     val waterGoalMl: Int = 2500,
     val stepGoal: Int = 10000,
-    val createdAt: Long = 0
+    val createdAt: Long = 0,
+    val avatarPath: String = "",
+    val weeklyPaceKg: Double = 0.5,
+    val phoneNumber: String = ""
 ) {
     val isValid: Boolean
         get() = heightCm > 0 && weightKg > 0 && age > 0
 
     fun results(): HealthResults =
         HealthCalc.calculate(weightKg, heightCm, age, gender, activity, goal)
+
+    fun targetPlan(): ir.taghziehoshmand.app.core.IdealWeightPlan =
+        HealthCalc.planForGoalWeight(
+            currentWeightKg = weightKg,
+            heightCm = heightCm,
+            age = age,
+            gender = gender,
+            level = activity,
+            goalWeightKg = if (goalWeightKg > 0) goalWeightKg else HealthCalc.idealWeight(heightCm, gender),
+            requestedWeeklyPaceKg = weeklyPaceKg
+        )
 
     fun targets(): HealthResults = if (targetKcal > 0)
         HealthResults(
@@ -60,9 +74,8 @@ data class UserProfile(
         ) else results()
 }
 
-/** پیکربندی سرویس ابری هوش مصنوعی (اختیاری) — پیش‌فرض: سرویس رایگان سازگار با OpenAI.
- *  نسخهٔ ۱.۱۰: فقط https پذیرفته می‌شود (رفع یافتهٔ بازبینی)؛ کلید API در این کلاس نگه‌داری
- *  نمی‌شود و با Android Keystore رمزنگاری می‌شود (فقط برای مهاجرت از نسخه‌های قدیمی خوانده می‌شود). */
+/** پیکربندی سرویس ابری هوش مصنوعی (اختیاری) — پیش‌فرض برنامه: Firebase AI Logic (Gemini).
+ *  نسخهٔ ۱.۱۰: فقط https پذیرفته می‌شود؛ کلید API با Android Keystore رمزنگاری می‌شود. */
 @Serializable
 data class AiConfig(
     val baseUrl: String = "",
@@ -71,27 +84,32 @@ data class AiConfig(
 ) {
     val ready: Boolean get() = baseUrl.startsWith("https://") && apiKey.isNotBlank() && model.isNotBlank()
 
-    /** پیکربندی مؤثر: اگر کاربر سرویس خودش را تنظیم نکرده باشد، سرویس ابری رایگان پیش‌فرض استفاده می‌شود */
     fun effective(): AiConfig = if (ready) this else AiConfig(
         baseUrl = baseUrl.ifBlank { DEFAULT_BASE_URL },
         apiKey = apiKey.ifBlank { DEFAULT_KEY },
         model = model.ifBlank { DEFAULT_MODEL }
     )
 
-    val isCustom: Boolean get() = ready
+    val isCustom: Boolean
+        get() = baseUrl.startsWith("https://") &&
+            baseUrl != DEFAULT_BASE_URL &&
+            model.isNotBlank()
 
     companion object {
-        /** سرویس ابری پیش‌فرض رایگان و سازگار با OpenAI (پاسخ فارسی) */
-        const val DEFAULT_BASE_URL = "https://text.pollinations.ai/v1"
-        const val DEFAULT_KEY = "pollinations" // سرویس بدون کلید است؛ مقدار فقط برای اعتبارسنجی
-        const val DEFAULT_MODEL = "openai"
+        const val GLM_BASE_URL = "https://open.bigmodel.cn/api/paas/v4"
+        const val GLM_ALT_BASE_URL = "https://api.z.ai/api/paas/v4"
+        const val GLM_MODEL = "glm-4.7-flash"
+        const val GLM_VISION_MODEL = "glm-4.6v-flash"
+        const val DEFAULT_BASE_URL = GLM_BASE_URL
+        const val DEFAULT_KEY = ""
+        const val DEFAULT_MODEL = GLM_MODEL
         val DEFAULT = AiConfig(DEFAULT_BASE_URL, DEFAULT_KEY, DEFAULT_MODEL)
     }
 }
 
 @Serializable
 data class Settings(
-    val darkMode: ThemeMode = ThemeMode.SYSTEM,
+    val darkMode: ThemeMode = ThemeMode.LIGHT,
     val ai: AiConfig = AiConfig(),
     val autoWaterReminder: Boolean = true,
     /** حالت رمضان — پنجره غذایی افطار تا سحر و توزیع آب (نسخه ۱.۵) */
@@ -106,12 +124,16 @@ data class Settings(
     val biometricUnlock: Boolean = false,
     /** یادآور دوره‌ای نوتیفیکیشن هر ۲ ساعت برای ثبت غذا و آب (نسخه ۱.۵.۱) */
     val periodicReminder: Boolean = false,
-    /** یادآور هوشمند وعده — ساعت‌های واقعی غذاخوردن کاربر یاد گرفته می‌شود (نسخه ۱.۷) */
+    /** یادآور هوشمند وعده — ساعت‌های واقعی غذاخوردن کاربر یاد گرفته می‌شود (نسخهٔ ۱.۷) */
     val smartMealReminder: Boolean = false,
+    /** ارسال پیام‌های انگیزشی در نوتیفیکیشن‌های وعده غذایی */
+    val motivationalMealNotifs: Boolean = true,
     /** رضایت هوش مصنوعی (نسخهٔ ۱.۱۰): "online" = ابری مجاز، "offline" = فقط پایگاه دانش داخلی، "" = هنوز پرسیده نشده */
     val aiConsent: String = "",
     /** حافظه بلندمدت چت‌بات — نکات کلیدی که AI درباره کاربر یاد گرفته */
-    val aiMemory: String = ""
+    val aiMemory: String = "",
+    /** پشتیبان‌گیری خودکار ابری در حساب گوگل */
+    val autoCloudBackup: Boolean = false
 ) {
     /** برچسب زمان سحر مثل ۰۴:۳۰ */
     fun suhoorLabel(): String = minuteLabel(suhoorMinute)
@@ -138,6 +160,12 @@ class UserPrefs(private val context: Context) {
         val AI_CONSENT = stringPreferencesKey("ai_consent")
         val API_KEY_ENC = stringPreferencesKey("api_key_enc")
         val HC_SYNC = booleanPreferencesKey("hc_sync_enabled")
+        val INTRO_SEEN = booleanPreferencesKey("intro_seen")
+        val FEATURE_GUIDE_SEEN = booleanPreferencesKey("feature_guide_seen")
+        val LAST_CLOUD_BACKUP_MS = longPreferencesKey("last_cloud_backup_ms")
+        val PERMISSIONS_PROMPT_SEEN = booleanPreferencesKey("permissions_prompt_seen")
+        val NEW_USER_OFFER_DISMISSED = booleanPreferencesKey("new_user_offer_dismissed")
+        val PHONE_NUMBER = stringPreferencesKey("user_phone_number")
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -194,8 +222,50 @@ class UserPrefs(private val context: Context) {
         context.dataStore.edit { it[K.SETTINGS] = json.encodeToString(settings) }
     }
 
+    val introSeenFlow: Flow<Boolean> = context.dataStore.data.map { p -> p[K.INTRO_SEEN] ?: false }
+    val featureGuideSeenFlow: Flow<Boolean> = context.dataStore.data.map { p -> p[K.FEATURE_GUIDE_SEEN] ?: false }
+    val lastCloudBackupMsFlow: Flow<Long> = context.dataStore.data.map { p -> p[K.LAST_CLOUD_BACKUP_MS] ?: 0L }
+    val permissionsPromptSeenFlow: Flow<Boolean> = context.dataStore.data.map { p -> p[K.PERMISSIONS_PROMPT_SEEN] ?: false }
+    val newUserOfferDismissedFlow: Flow<Boolean> = context.dataStore.data.map { p -> p[K.NEW_USER_OFFER_DISMISSED] ?: false }
+    val phoneNumberFlow: Flow<String> = context.dataStore.data.map { p ->
+        val direct = p[K.PHONE_NUMBER].orEmpty()
+        if (direct.isNotBlank()) direct
+        else p[K.PROFILE]?.let { runCatching { json.decodeFromString<UserProfile>(it).phoneNumber }.getOrNull() }.orEmpty()
+    }
+
+    suspend fun savePhoneNumber(rawPhone: String) {
+        val normalized = ir.taghziehoshmand.app.core.PhoneUtil.normalizeIranianMobile(rawPhone)
+        context.dataStore.edit { p ->
+            p[K.PHONE_NUMBER] = normalized
+            val existing = p[K.PROFILE]?.let { runCatching { json.decodeFromString<UserProfile>(it) }.getOrNull() }
+            if (existing != null) {
+                p[K.PROFILE] = json.encodeToString(existing.copy(phoneNumber = normalized))
+            }
+        }
+    }
+
     suspend fun setOnboarded(v: Boolean) {
         context.dataStore.edit { it[K.ONBOARDED] = v }
+    }
+
+    suspend fun setIntroSeen(v: Boolean) {
+        context.dataStore.edit { it[K.INTRO_SEEN] = v }
+    }
+
+    suspend fun setFeatureGuideSeen(v: Boolean) {
+        context.dataStore.edit { it[K.FEATURE_GUIDE_SEEN] = v }
+    }
+
+    suspend fun setLastCloudBackupMs(ms: Long) {
+        context.dataStore.edit { it[K.LAST_CLOUD_BACKUP_MS] = ms }
+    }
+
+    suspend fun setPermissionsPromptSeen(v: Boolean) {
+        context.dataStore.edit { it[K.PERMISSIONS_PROMPT_SEEN] = v }
+    }
+
+    suspend fun setNewUserOfferDismissed(v: Boolean) {
+        context.dataStore.edit { it[K.NEW_USER_OFFER_DISMISSED] = v }
     }
 
     /** نسخهٔ ۱.۹: رمز هرگز خام ذخیره نمی‌شود — PBKDF2-HmacSHA256 با salt تصادفی */
@@ -243,23 +313,38 @@ class UserPrefs(private val context: Context) {
         context.dataStore.edit { it[K.HC_SYNC] = v }
     }
 
-    /** ساخت پروفایل از داده‌های آنبوردینگ با محاسبه کامل اهداف */
+    /** ساخت پروفایل از داده‌های آنبوردینگ با محاسبه کامل اهداف بر اساس وزن هدف و سرعت */
     fun buildProfile(
         name: String, gender: Gender, age: Int, heightCm: Double, weightKg: Double,
-        goalWeightKg: Double, activity: ActivityLevel, goal: Goal
+        goalWeightKg: Double, activity: ActivityLevel, goal: Goal,
+        weeklyPaceKg: Double = 0.5,
+        phoneNumber: String = ""
     ): UserProfile {
-        val r = HealthCalc.calculate(weightKg, heightCm, age, gender, activity, goal)
+        val ideal = HealthCalc.idealWeight(heightCm, gender)
+        val resolvedGoalWeight = if (goalWeightKg > 0) goalWeightKg else ideal
+        val plan = HealthCalc.planForGoalWeight(
+            currentWeightKg = weightKg,
+            heightCm = heightCm,
+            age = age,
+            gender = gender,
+            level = activity,
+            goalWeightKg = resolvedGoalWeight,
+            requestedWeeklyPaceKg = weeklyPaceKg
+        )
         return UserProfile(
             name = name.ifBlank { "کاربر" },
             gender = gender, age = age,
             heightCm = heightCm, weightKg = weightKg,
-            goalWeightKg = if (goalWeightKg > 0) goalWeightKg else r.idealWeight,
-            activity = activity, goal = goal,
-            targetKcal = r.targetKcal,
-            proteinG = r.proteinG, carbG = r.carbG, fatG = r.fatG,
-            waterGoalMl = r.waterGoalMl,
+            goalWeightKg = resolvedGoalWeight,
+            activity = activity, goal = plan.inferredGoal,
+            targetKcal = plan.targetKcal,
+            proteinG = plan.proteinG, carbG = plan.carbG, fatG = plan.fatG,
+            waterGoalMl = plan.waterGoalMl,
             stepGoal = 10000,
-            createdAt = System.currentTimeMillis()
+            createdAt = System.currentTimeMillis(),
+            weeklyPaceKg = weeklyPaceKg,
+            phoneNumber = ir.taghziehoshmand.app.core.PhoneUtil.normalizeIranianMobile(phoneNumber)
+                .takeIf { it.isNotBlank() }.orEmpty()
         )
     }
 }

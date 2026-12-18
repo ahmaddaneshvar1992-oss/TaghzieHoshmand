@@ -55,7 +55,7 @@ object WeightModel {
         }
         if (sxx < 1e-9) return null
         val slope = sxy / sxx
-        val residuals = ys.indices.map { ys[it] - (slope * xs[it] + my) }
+        val residuals = ys.indices.map { ys[it] - (slope * (xs[it] - mx) + my) }
         val dof = (xs.size - 2).coerceAtLeast(1)
         val residualStd = sqrt(residuals.sumOf { it * it } / dof).coerceAtLeast(0.05)
         return Trend(

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -218,7 +219,7 @@ fun MealPlanScreen(nav: NavHostController) {
                                         }
                                     }
                                 }) {
-                                    Icon(Icons.Filled.SwapHoriz, "جایگزین", tint = Navy)
+                                    Icon(Icons.Filled.SwapHoriz, "جایگزین", tint = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }
@@ -230,10 +231,10 @@ fun MealPlanScreen(nav: NavHostController) {
             PrimaryButton(
                 text = "بازگشت به خانه",
                 emoji = "🏠",
-                container = Navy,
+                container = Teal,
                 onClick = { nav.popBackStack() }
             )
-            Spacer(Modifier.height(120.dp))
+            Spacer(Modifier.navigationBarsPadding().height(24.dp))
         }
     }
 }

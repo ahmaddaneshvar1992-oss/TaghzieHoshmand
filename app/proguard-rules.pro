@@ -17,3 +17,8 @@
     *** Companion;
 }
 -dontwarn kotlinx.serialization.**
+# پرداخت درون‌برنامه‌ای کافه‌بازار (Poolakey)
+-keep class ir.cafebazaar.poolakey.** { *; }
+-keep class com.farsitel.bazaar.** { *; }
+-dontwarn ir.cafebazaar.poolakey.**
+

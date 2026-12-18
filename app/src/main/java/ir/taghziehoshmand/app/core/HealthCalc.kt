@@ -35,6 +35,33 @@ data class HealthResults(
     val idealWeight: Double
 )
 
+/** نتایج کامل برنامه وزن ایده‌آل و کالری روزانه بر اساس وزن هدف و سرعت */
+data class IdealWeightPlan(
+    val idealWeightKg: Double,
+    val healthyMinKg: Double,
+    val healthyMaxKg: Double,
+    val currentWeightKg: Double,
+    val goalWeightKg: Double,
+    val inferredGoal: Goal,
+    val weightDiffKg: Double,
+    val weeklyPaceKg: Double,
+    val dailyDeltaKcal: Double,
+    val bmr: Double,
+    val tdee: Double,
+    val targetKcal: Double,
+    val hitSafetyFloor: Boolean,
+    val isGoalUnderweight: Boolean,
+    val effectiveWeeklyChangeKg: Double,
+    val estimatedWeeks: Int,
+    val estimatedDays: Int,
+    val goalBmi: Double,
+    val goalBmiLabel: String,
+    val proteinG: Double,
+    val carbG: Double,
+    val fatG: Double,
+    val waterGoalMl: Int
+)
+
 object HealthCalc {
 
     fun bmi(weightKg: Double, heightCm: Double): Double {
@@ -102,10 +129,105 @@ object HealthCalc {
     fun waterGoal(weightKg: Double): Int =
         ((weightKg * 35).toInt() / 250 * 250).coerceIn(1500, 4000)
 
-    fun idealWeight(heightCm: Double): Double {
+    fun idealWeight(heightCm: Double): Double = idealWeight(heightCm, Gender.MALE)
+
+    /** وزن ایده‌آل علمی بر اساس قد و جنسیت (BMI هدف ۲۱.۵ برای خانم‌ها و ۲۲.۳ برای آقایان) */
+    fun idealWeight(heightCm: Double, gender: Gender): Double {
         if (heightCm <= 0) return 0.0
         val h = heightCm / 100.0
-        return kotlin.math.round(22.0 * h * h * 10) / 10
+        val targetBmi = if (gender == Gender.FEMALE) 21.5 else 22.3
+        return kotlin.math.round(targetBmi * h * h * 10) / 10
+    }
+
+    /** بازه وزن سالم (BMI بین ۱۸.۵ تا ۲۴.۹) */
+    fun healthyWeightRange(heightCm: Double): Pair<Double, Double> {
+        if (heightCm <= 0) return 0.0 to 0.0
+        val h = heightCm / 100.0
+        val min = kotlin.math.round(18.5 * h * h * 10) / 10
+        val max = kotlin.math.round(24.9 * h * h * 10) / 10
+        return min to max
+    }
+
+    /** تشخیص خودکار جهت هدف (کاهش/حفظ/افزایش) بر اساس فاصله وزن فعلی تا وزن هدف */
+    fun inferGoal(currentWeightKg: Double, goalWeightKg: Double): Goal {
+        if (currentWeightKg <= 0 || goalWeightKg <= 0) return Goal.KEEP
+        val diff = goalWeightKg - currentWeightKg
+        return when {
+            diff < -0.4 -> Goal.LOSE
+            diff > 0.4 -> Goal.GAIN
+            else -> Goal.KEEP
+        }
+    }
+
+    /** محاسبه خودکار کالری روزانه، ماکروها و زمان رسیدن به وزن هدف ایده‌آل */
+    fun planForGoalWeight(
+        currentWeightKg: Double,
+        heightCm: Double,
+        age: Int,
+        gender: Gender,
+        level: ActivityLevel,
+        goalWeightKg: Double,
+        requestedWeeklyPaceKg: Double = 0.5
+    ): IdealWeightPlan {
+        val idealKg = idealWeight(heightCm, gender)
+        val (minHealthy, maxHealthy) = healthyWeightRange(heightCm)
+        val effectiveGoalWeight = if (goalWeightKg > 0.0) kotlin.math.round(goalWeightKg * 10) / 10 else idealKg
+        val inferredGoal = inferGoal(currentWeightKg, effectiveGoalWeight)
+        val pace = if (inferredGoal == Goal.KEEP) 0.0 else requestedWeeklyPaceKg.coerceIn(0.2, 1.0)
+
+        val bmrVal = kotlin.math.round(bmr(currentWeightKg, heightCm, age, gender))
+        val tdeeVal = kotlin.math.round(tdee(bmrVal, level))
+        val rawDailyDelta = when (inferredGoal) {
+            Goal.LOSE -> -(pace * 7700.0 / 7.0)
+            Goal.GAIN -> (pace * 7700.0 / 7.0)
+            Goal.KEEP -> 0.0
+        }
+        val rawTarget = tdeeVal + rawDailyDelta
+        val minSafeKcal = if (gender == Gender.FEMALE) 1200.0 else 1500.0
+        val hitSafetyFloor = inferredGoal == Goal.LOSE && rawTarget < minSafeKcal
+        val target = kotlin.math.round(
+            when (inferredGoal) {
+                Goal.LOSE -> rawTarget.coerceAtLeast(minSafeKcal)
+                Goal.KEEP -> tdeeVal
+                Goal.GAIN -> rawTarget.coerceIn(minSafeKcal, 5500.0)
+            }
+        )
+        val actualDailyDelta = kotlin.math.round(target - tdeeVal)
+        val effectiveWeekly = kotlin.math.round((kotlin.math.abs(actualDailyDelta) * 7.0 / 7700.0) * 100.0) / 100.0
+        val diffKg = kotlin.math.round(kotlin.math.abs(effectiveGoalWeight - currentWeightKg) * 10) / 10
+        val estDays = if (inferredGoal == Goal.KEEP || effectiveWeekly < 0.05) {
+            0
+        } else {
+            kotlin.math.ceil((diffKg / effectiveWeekly) * 7.0).toInt().coerceIn(1, 1825)
+        }
+        val estWeeks = if (estDays == 0) 0 else kotlin.math.ceil(estDays / 7.0).toInt()
+        val goalBmi = bmi(effectiveGoalWeight, heightCm)
+        val (p, c, f) = macros(target, currentWeightKg, inferredGoal)
+        return IdealWeightPlan(
+            idealWeightKg = idealKg,
+            healthyMinKg = minHealthy,
+            healthyMaxKg = maxHealthy,
+            currentWeightKg = currentWeightKg,
+            goalWeightKg = effectiveGoalWeight,
+            inferredGoal = inferredGoal,
+            weightDiffKg = diffKg,
+            weeklyPaceKg = pace,
+            dailyDeltaKcal = actualDailyDelta,
+            bmr = bmrVal,
+            tdee = tdeeVal,
+            targetKcal = target,
+            hitSafetyFloor = hitSafetyFloor,
+            isGoalUnderweight = goalBmi in 1.0..18.49,
+            effectiveWeeklyChangeKg = effectiveWeekly,
+            estimatedWeeks = estWeeks,
+            estimatedDays = estDays,
+            goalBmi = goalBmi,
+            goalBmiLabel = bmiLabel(goalBmi),
+            proteinG = p,
+            carbG = c,
+            fatG = f,
+            waterGoalMl = waterGoal(currentWeightKg)
+        )
     }
 
     fun calculate(
@@ -127,7 +249,7 @@ object HealthCalc {
             carbG = c,
             fatG = f,
             waterGoalMl = waterGoal(weightKg),
-            idealWeight = idealWeight(heightCm)
+            idealWeight = idealWeight(heightCm, gender)
         )
     }
 }

@@ -1,0 +1,202 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidMetaKeys(data) {
+      let allowed = [
+        'userId', 'email', 'displayName', 'appVersion', 'deviceTimeMs',
+        'mealsCount', 'watersCount', 'exercisesCount', 'weightsCount',
+        'stepsCount', 'customFoodsCount', 'planItemsCount', 'remindersCount',
+        'hasProfile', 'profileName', 'profileGender', 'profileAge',
+        'profileHeightCm', 'profileWeightKg', 'profileGoalWeightKg',
+        'profileActivity', 'profileGoal', 'profileTargetKcal',
+        'profileProteinG', 'profileCarbG', 'profileFatG',
+        'profileWaterGoalMl', 'profileStepGoal', 'profileCreatedAt',
+        'darkMode', 'ramadanMode', 'suhoorMinute', 'iftarMinute',
+        'dynamicColor', 'biometricUnlock', 'periodicReminder',
+        'smartMealReminder', 'aiConsent', 'aiMemory', 'autoCloudBackup',
+        'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasAll(allowed) && data.keys().hasOnly(allowed);
+    }
+
+    function isValidMetaIdentity(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId.size() <= 128 &&
+             data.email is string && data.email.size() <= 200 &&
+             data.displayName is string && data.displayName.size() <= 120 &&
+             data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 32 &&
+             data.deviceTimeMs is int && data.deviceTimeMs >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMetaCounts(data) {
+      return data.mealsCount is int && data.mealsCount >= 0 && data.mealsCount <= 100000 &&
+             data.watersCount is int && data.watersCount >= 0 && data.watersCount <= 100000 &&
+             data.exercisesCount is int && data.exercisesCount >= 0 && data.exercisesCount <= 100000 &&
+             data.weightsCount is int && data.weightsCount >= 0 && data.weightsCount <= 100000 &&
+             data.stepsCount is int && data.stepsCount >= 0 && data.stepsCount <= 100000 &&
+             data.customFoodsCount is int && data.customFoodsCount >= 0 && data.customFoodsCount <= 10000 &&
+             data.planItemsCount is int && data.planItemsCount >= 0 && data.planItemsCount <= 50000 &&
+             data.remindersCount is int && data.remindersCount >= 0 && data.remindersCount <= 1000;
+    }
+
+    function isValidMetaProfile(data) {
+      return data.hasProfile is bool &&
+             data.profileName is string && data.profileName.size() <= 100 &&
+             data.profileGender in ['MALE', 'FEMALE'] &&
+             data.profileAge is int && data.profileAge >= 0 && data.profileAge <= 150 &&
+             data.profileHeightCm is number && data.profileHeightCm >= 0 && data.profileHeightCm <= 300 &&
+             data.profileWeightKg is number && data.profileWeightKg >= 0 && data.profileWeightKg <= 500 &&
+             data.profileGoalWeightKg is number && data.profileGoalWeightKg >= 0 && data.profileGoalWeightKg <= 500 &&
+             data.profileActivity is string && data.profileActivity.size() <= 40 &&
+             data.profileGoal is string && data.profileGoal.size() <= 40;
+    }
+
+    function isValidMetaTargetsAndSettings(data) {
+      return data.profileTargetKcal is number && data.profileTargetKcal >= 0 && data.profileTargetKcal <= 20000 &&
+             data.profileProteinG is number && data.profileProteinG >= 0 && data.profileProteinG <= 2000 &&
+             data.profileCarbG is number && data.profileCarbG >= 0 && data.profileCarbG <= 2000 &&
+             data.profileFatG is number && data.profileFatG >= 0 && data.profileFatG <= 2000 &&
+             data.profileWaterGoalMl is int && data.profileWaterGoalMl >= 0 && data.profileWaterGoalMl <= 20000 &&
+             data.profileStepGoal is int && data.profileStepGoal >= 0 && data.profileStepGoal <= 200000 &&
+             data.profileCreatedAt is int && data.profileCreatedAt >= 0 &&
+             data.darkMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
+             data.ramadanMode is bool &&
+             data.suhoorMinute is int && data.suhoorMinute >= 0 && data.suhoorMinute <= 1439 &&
+             data.iftarMinute is int && data.iftarMinute >= 0 && data.iftarMinute <= 1439 &&
+             data.dynamicColor is bool &&
+             data.biometricUnlock is bool &&
+             data.periodicReminder is bool &&
+             data.smartMealReminder is bool &&
+             data.aiConsent is string && data.aiConsent.size() <= 32 &&
+             data.aiMemory is string && data.aiMemory.size() <= 4000 &&
+             data.autoCloudBackup is bool;
+    }
+
+    function isValidCloudBackupMeta(data, userId) {
+      return isValidMetaKeys(data) &&
+             isValidMetaIdentity(data, userId) &&
+             isValidMetaCounts(data) &&
+             isValidMetaProfile(data) &&
+             isValidMetaTargetsAndSettings(data);
+    }
+
+    function isValidEntryKeys(data) {
+      let allowed = [
+        'userId', 'kind', 'dayId',
+        'intA', 'intB', 'intC', 'intD',
+        'numA', 'numB', 'numC', 'numD', 'numE',
+        'flag', 'textA', 'textB', 'textC', 'textD',
+        'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasAll(allowed) && data.keys().hasOnly(allowed);
+    }
+
+    function isValidEntryCore(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId.size() <= 128 &&
+             data.kind in ['meal', 'water', 'exercise', 'weight', 'step', 'food', 'plan', 'reminder'] &&
+             data.dayId is int && data.dayId >= 0 &&
+             data.intA is int && data.intA >= -1000000 && data.intA <= 10000000 &&
+             data.intB is int && data.intB >= -1000000 && data.intB <= 10000000 &&
+             data.intC is int && data.intC >= -1000000 && data.intC <= 10000000 &&
+             data.intD is int && data.intD >= -1000000 && data.intD <= 10000000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidEntryValues(data) {
+      return data.numA is number && data.numA >= 0 && data.numA <= 1000000 &&
+             data.numB is number && data.numB >= 0 && data.numB <= 1000000 &&
+             data.numC is number && data.numC >= 0 && data.numC <= 1000000 &&
+             data.numD is number && data.numD >= 0 && data.numD <= 1000000 &&
+             data.numE is number && data.numE >= 0 && data.numE <= 1000000 &&
+             data.flag is bool &&
+             data.textA is string && data.textA.size() <= 250 &&
+             data.textB is string && data.textB.size() <= 120 &&
+             data.textC is string && data.textC.size() <= 120 &&
+             data.textD is string && data.textD.size() <= 120;
+    }
+
+    function isValidBackupEntry(data, userId) {
+      return isValidEntryKeys(data) &&
+             isValidEntryCore(data, userId) &&
+             isValidEntryValues(data);
+    }
+
+    match /users/{userId} {
+      match /backups/{backupId} {
+        allow get: if isOwner(userId) && isValidId(backupId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(backupId) &&
+                         isValidCloudBackupMeta(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(backupId) &&
+                         isValidCloudBackupMeta(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'email', 'displayName', 'appVersion', 'deviceTimeMs',
+                           'mealsCount', 'watersCount', 'exercisesCount', 'weightsCount',
+                           'stepsCount', 'customFoodsCount', 'planItemsCount', 'remindersCount',
+                           'hasProfile', 'profileName', 'profileGender', 'profileAge',
+                           'profileHeightCm', 'profileWeightKg', 'profileGoalWeightKg',
+                           'profileActivity', 'profileGoal', 'profileTargetKcal',
+                           'profileProteinG', 'profileCarbG', 'profileFatG',
+                           'profileWaterGoalMl', 'profileStepGoal', 'profileCreatedAt',
+                           'darkMode', 'ramadanMode', 'suhoorMinute', 'iftarMinute',
+                           'dynamicColor', 'biometricUnlock', 'periodicReminder',
+                           'smartMealReminder', 'aiConsent', 'aiMemory', 'autoCloudBackup',
+                           'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(backupId);
+      }
+
+      match /backup_entries/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         isValidBackupEntry(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         isValidBackupEntry(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'kind', 'dayId',
+                           'intA', 'intB', 'intC', 'intD',
+                           'numA', 'numB', 'numC', 'numD', 'numE',
+                           'flag', 'textA', 'textB', 'textC', 'textD',
+                           'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(entryId);
+      }
+    }
+  }
+}

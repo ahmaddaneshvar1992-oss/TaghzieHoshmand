@@ -6,23 +6,24 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 
 private val LightScheme = lightColorScheme(
     primary = Teal,
     onPrimary = Color.White,
     primaryContainer = TealSoft,
-    onPrimaryContainer = Navy,
-    secondary = Navy,
+    onPrimaryContainer = EmeraldDeep,
+    secondary = Emerald,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE4EBF2),
-    onSecondaryContainer = Navy,
-    tertiary = Green,
+    secondaryContainer = EmeraldSoft,
+    onSecondaryContainer = EmeraldDeep,
+    tertiary = EmeraldMint,
     onTertiary = Color.White,
     background = BgLight,
     onBackground = TextDark,
     surface = CardWhite,
     onSurface = TextDark,
-    surfaceVariant = Color(0xFFEDF2F6),
+    surfaceVariant = Color(0xFFEAF3ED),
     onSurfaceVariant = TextGray,
     outline = LineGray,
     error = Red,
@@ -30,16 +31,16 @@ private val LightScheme = lightColorScheme(
 )
 
 private val DarkScheme = darkColorScheme(
-    primary = Teal,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF0A3A4C),
-    onPrimaryContainer = TealSoft,
-    secondary = Color(0xFF4FA3C7),
-    onSecondary = Color.White,
+    primary = TealGlow,
+    onPrimary = Color(0xFF04261D),
+    primaryContainer = Color(0xFF123D31),
+    onPrimaryContainer = Color(0xFFA7F3D0),
+    secondary = Color(0xFF4ADE80),
+    onSecondary = Color(0xFF04261D),
     secondaryContainer = CardDark,
     onSecondaryContainer = TextLight,
     tertiary = Green,
-    onTertiary = Color.White,
+    onTertiary = Color(0xFF04261D),
     background = BgDark,
     onBackground = TextLight,
     surface = CardDark2,
@@ -54,13 +55,17 @@ private val DarkScheme = darkColorScheme(
 /** حالت تم: سیستم / روشن / تیره */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/** تشخیص پویا و دقیق حالت تاریک در سراسر برنامه */
+@Composable
+fun isAppDark(): Boolean = MaterialTheme.colorScheme.background.luminance() < 0.25f
+
 /**
- * تم اپ — پیش‌فرض پالت سازمانی (سرمه‌ای/فیروزه‌ای).
- * با [dynamicColor] در اندروید ۱۲+ رنگ از کاغذدیسی سیستم گرفته می‌شود (Material You).
+ * تم اپ — پالت سبز زمردی و نعنایی روشن و تاریک.
+ * با [dynamicColor] در اندروید ۱۲+ رنگ از کاغذدیواری سیستم گرفته می‌شود (Material You).
  */
 @Composable
 fun TaghzieTheme(
-    mode: ThemeMode = ThemeMode.SYSTEM,
+    mode: ThemeMode = ThemeMode.LIGHT,
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
@@ -85,9 +90,9 @@ fun TaghzieTheme(
     )
 }
 
-/** برای کامپوننت‌هایی که باید مستقل از تم، سبک «کارت سفید روی سرمه‌ای» داشته باشند */
+/** برای کامپوننت‌هایی که پنل روشن روی زمردی دارند */
 object DarkPanel {
-    val bg = Navy
+    val bg = EmeraldDeep
     val card = Color.White
     val onCard = TextDark
     val accent = Teal

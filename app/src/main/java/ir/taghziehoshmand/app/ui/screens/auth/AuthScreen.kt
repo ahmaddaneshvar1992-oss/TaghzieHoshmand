@@ -1,5 +1,6 @@
 package ir.taghziehoshmand.app.ui.screens.auth
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,17 +33,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import ir.taghziehoshmand.app.R
 import ir.taghziehoshmand.app.TaghzieApp
 import ir.taghziehoshmand.app.core.Fa
+import ir.taghziehoshmand.app.ui.components.AnimatedFormSection
 import ir.taghziehoshmand.app.ui.components.FaTextField
 import ir.taghziehoshmand.app.ui.components.PrimaryButton
+import ir.taghziehoshmand.app.ui.components.StaggeredFadeSlide
+import ir.taghziehoshmand.app.ui.components.rememberEntranceVisible
 import ir.taghziehoshmand.app.ui.theme.Navy
 import ir.taghziehoshmand.app.ui.theme.Teal
 import kotlinx.coroutines.flow.first
@@ -70,9 +79,11 @@ fun AuthScreen(
     // اثر انگشت — فقط دستگاه دارای بیومتریک (نسخه ۱.۵.۱)
     val activity = LocalContext.current as? androidx.fragment.app.FragmentActivity
     val biometricAvailable = remember {
-        activity != null && androidx.biometric.BiometricManager.from(activity)
-            .canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
-            androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS
+        runCatching {
+            activity != null && androidx.biometric.BiometricManager.from(activity)
+                .canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+                androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS
+        }.getOrDefault(false)
     }
     fun launchBiometric() {
         val act = activity ?: return
@@ -94,6 +105,8 @@ fun AuthScreen(
         prompt.authenticate(info)
     }
 
+    val entered = rememberEntranceVisible()
+
     Box(Modifier.fillMaxSize().background(Navy)) {
         Column(
             modifier = Modifier
@@ -102,18 +115,37 @@ fun AuthScreen(
                 .padding(horizontal = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(80.dp))
-            Text("🥗", fontSize = 52.sp)
-            Spacer(Modifier.height(12.dp))
-            Text("تغذیه هوشمند", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Text(
-                "مشاور تغذیه و کالری‌شماری شخصی شما",
-                color = Color(0xFF9DB2C4),
-                fontSize = 13.sp,
-                textAlign = TextAlign.Center
-            )
+            Spacer(Modifier.height(72.dp))
+            StaggeredFadeSlide(visible = entered, index = 0) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Surface(
+                        modifier = Modifier.size(96.dp),
+                        shape = RoundedCornerShape(26.dp),
+                        color = Color(0xFFFFFFFD),
+                        shadowElevation = 8.dp
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.app_brand_logo),
+                            contentDescription = "لوگوی تغذیه هوشمند",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(8.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text("تغذیه هوشمند", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "مشاور تغذیه و کالری‌شماری شخصی شما",
+                        color = Color(0xFF9DB2C4),
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
             Spacer(Modifier.height(36.dp))
 
+            StaggeredFadeSlide(visible = entered, index = 1) {
             Card(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -131,50 +163,38 @@ fun AuthScreen(
 
                     if (isRegister) {
                         FaTextField(value = name, onValueChange = { name = it }, label = "نام شما (مثلاً: سارا)")
-                        Spacer(Modifier.height(12.dp))
-                    }
-
-                    FaTextField(
-                        value = pin,
-                        onValueChange = { if (it.length <= 4 && it.all { c -> c.isDigit() }) pin = it },
-                        label = if (isRegister) "رمز ۴ رقمی (اختیاری)" else "رمز ۴ رقمی",
-                        keyboardType = KeyboardType.NumberPassword
-                    )
-
-                    if (isRegister) {
-                        Spacer(Modifier.height(12.dp))
-                        FaTextField(
-                            value = pin2,
-                            onValueChange = { if (it.length <= 4 && it.all { c -> c.isDigit() }) pin2 = it },
-                            label = "تکرار رمز (اختیاری)",
-                            keyboardType = KeyboardType.NumberPassword
-                        )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            "اگر رمز نگذارید، ورود به برنامه بدون قفل انجام می‌شود.",
+                            "برای شروع نیازی به رمز نیست؛ هر زمان خواستید از «تنظیمات ← امنیت» قفل بگذارید.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    } else {
+                        FaTextField(
+                            value = pin,
+                            onValueChange = { if (it.length <= 4 && it.all { c -> c.isDigit() }) pin = it },
+                            label = "رمز ۴ رقمی",
+                            keyboardType = KeyboardType.NumberPassword
+                        )
                     }
 
-                    error?.let {
-                        Spacer(Modifier.height(8.dp))
-                        Text(it, color = Color(0xFFEF4444), style = MaterialTheme.typography.bodySmall)
+                    AnimatedFormSection(visible = error != null) {
+                        error?.let { msg ->
+                            Column {
+                                Spacer(Modifier.height(8.dp))
+                                Text(msg, color = Color(0xFFEF4444), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                     }
 
                     Spacer(Modifier.height(18.dp))
                     PrimaryButton(
-                        text = if (isRegister) "ثبت‌نام و شروع" else "ورود",
+                        text = if (isRegister) "شروع" else "ورود",
                         emoji = if (isRegister) "🚀" else "🔓",
                         onClick = {
                             scope.launch {
                                 if (isRegister) {
-                                    if (pin.isNotBlank() && pin != pin2) {
-                                        error = "دو رمز با هم یکسان نیستند"
-                                    } else {
-                                        if (pin.isNotBlank()) container.prefs.setPin(pin)
-                                        onDone()
-                                    }
+                                    onDone()
                                 } else {
                                     // نسخهٔ ۱.۹: قفل زمانی پس از ۵ تلاش ناموفق + تأیید هش PBKDF2
                                     val lockUntil = container.prefs.pinLockUntilFlow.first()
@@ -220,13 +240,16 @@ fun AuthScreen(
                     }
                 }
             }
+            }
 
             Spacer(Modifier.height(24.dp))
-            Text(
-                "همه داده‌ها فقط روی خود گوشی شما ذخیره می‌شود",
-                color = Color(0xFF7E93A8),
-                fontSize = 11.sp
-            )
+            StaggeredFadeSlide(visible = entered, index = 2) {
+                Text(
+                    "همه داده‌ها فقط روی خود گوشی شما ذخیره می‌شود",
+                    color = Color(0xFF7E93A8),
+                    fontSize = 11.sp
+                )
+            }
             Spacer(Modifier.height(40.dp))
         }
     }

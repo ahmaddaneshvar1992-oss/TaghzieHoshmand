@@ -2,16 +2,15 @@
 
 package ir.taghziehoshmand.app.ui.screens.food
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import android.graphics.BitmapFactory
-import android.net.Uri
-import androidx.core.content.FileProvider
-import kotlinx.coroutines.flow.first
-import ir.taghziehoshmand.app.core.PortionEstimator
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.File
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,9 +18,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,9 +32,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -41,9 +45,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -56,38 +62,71 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.navigation.NavHostController
+import ir.taghziehoshmand.app.R
 import ir.taghziehoshmand.app.TaghzieApp
 import ir.taghziehoshmand.app.ai.OfflineSpeechModel
 import ir.taghziehoshmand.app.ai.ParsedFood
 import ir.taghziehoshmand.app.ai.VoiceParser
 import ir.taghziehoshmand.app.core.DayUtil
 import ir.taghziehoshmand.app.core.Fa
+import ir.taghziehoshmand.app.core.IranianFoodQuickHelper
 import ir.taghziehoshmand.app.core.JalaliDate
 import ir.taghziehoshmand.app.data.model.Food
+import ir.taghziehoshmand.app.data.model.FoodSource
 import ir.taghziehoshmand.app.data.model.MealEntry
 import ir.taghziehoshmand.app.data.model.MealType
 import ir.taghziehoshmand.app.data.model.PlanItem
+import ir.taghziehoshmand.app.ai.SnackSuggester
+import ir.taghziehoshmand.app.billing.AiAccessStatus
+import ir.taghziehoshmand.app.ui.components.AnimatedFormSection
 import ir.taghziehoshmand.app.ui.components.CurvedHeader
 import ir.taghziehoshmand.app.ui.components.EmptyState
+import ir.taghziehoshmand.app.ui.components.PhotoCalorieSheet
 import ir.taghziehoshmand.app.ui.components.PrimaryButton
+import ir.taghziehoshmand.app.ui.components.StaggeredFadeSlide
+import ir.taghziehoshmand.app.ui.components.TrialExpiredPaywallGate
+import ir.taghziehoshmand.app.ui.components.directionalFadeSlideSpec
+import ir.taghziehoshmand.app.ui.components.rememberEntranceVisible
+import ir.taghziehoshmand.app.ui.components.rememberPhotoCalorieController
+import ir.taghziehoshmand.app.ui.theme.EmeraldDeep
+import ir.taghziehoshmand.app.ui.theme.Navy
+import ir.taghziehoshmand.app.ui.theme.NavyLight
 import ir.taghziehoshmand.app.ui.theme.Teal
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 
-/** صفحه ثبت وعده‌های غذایی روز */
+/** صفحه ثبت وعده‌های غذایی روز — جستجو، اسکن بارکد و ثبت صوتی هوشمند */
 @Composable
 fun MealLogScreen(nav: NavHostController) {
     val context = LocalContext.current
-    val container = TaghzieApp.container(LocalContext.current)
+    val container = TaghzieApp.container(context)
     val scope = rememberCoroutineScope()
     val today = DayUtil.today()
+
+    val accessStatus by container.billing.accessStatusFlow(today).collectAsState(initial = AiAccessStatus())
+    if (!accessStatus.canLogFoodAndWater) {
+        TrialExpiredPaywallGate(
+            headerTitle = "ثبت وعده‌های امروز",
+            featureName = "ثبت غذا و محاسبه کالری",
+            showBack = true,
+            onBack = { nav.popBackStack() }
+        )
+        return
+    }
 
     val entries by container.mealDao.byDay(today).collectAsState(initial = emptyList())
     val dayKcal by container.mealDao.kcalSum(today).collectAsState(initial = 0.0)
@@ -100,41 +139,60 @@ fun MealLogScreen(nav: NavHostController) {
 
     var selectedMeal by remember { mutableIntStateOf(MealType.BREAKFAST) }
     var planItems by remember { mutableStateOf<List<PlanItem>>(emptyList()) }
+    var foodPool by remember { mutableStateOf<List<Food>>(emptyList()) }
+    var foodPoolVersion by remember { mutableIntStateOf(0) }
+    var portionSheetFood by remember { mutableStateOf<Food?>(null) }
+    var portionAlternatives by remember { mutableStateOf<List<Food>>(emptyList()) }
+    var quickLogFeedback by remember { mutableStateOf<String?>(null) }
+    val photoController = rememberPhotoCalorieController(defaultMealType = selectedMeal)
+
+    LaunchedEffect(selectedMeal) {
+        photoController.setMealType(selectedMeal)
+    }
 
     LaunchedEffect(Unit) {
         planItems = container.planDao.forDay(today)
     }
 
-    // ===== ثبت صوتی غذا (نسخه ۱.۵): گفتار فارسی → استخراج غذا → تأیید یک‌ضربه‌ای =====
-    // نسخهٔ ۱.۵.۳: اولویت با موتور کاملاً آفلاین Vosk (مدل اختیاری ۱٫۷ گیگی)؛
-    // سپس تشخیص روی دستگاه اندروید ۱۲+ و در نهایت ورود دستی به‌جای گفتار.
-    // استخراج غذا از متن در نبود اینترنت با پارسر آفلاین (VoiceParser) کار می‌کند.
-    var voiceState by remember { mutableStateOf("idle") } // idle | preparing | listening | extracting
+    LaunchedEffect(foodPoolVersion) {
+        foodPool = container.foodDao.pool()
+    }
+
+    // ===== ثبت صوتی غذا (آنلاین + آفلاین) =====
+    val isOnline by container.connectivity.online.collectAsState()
+    var voiceState by remember { mutableStateOf("idle") }
     var voiceTranscript by remember { mutableStateOf("") }
     var voicePartial by remember { mutableStateOf("") }
     var voiceItems by remember { mutableStateOf<List<ParsedFood>>(emptyList()) }
+    var voiceFromCloud by remember { mutableStateOf(false) }
     var showVoiceSheet by remember { mutableStateOf(false) }
     var voiceMessage by remember { mutableStateOf<String?>(null) }
     var showTextSheet by remember { mutableStateOf(false) }
     var manualText by remember { mutableStateOf("") }
     val speechModelStatus by OfflineSpeechModel.status.collectAsState()
 
-    val speech = remember {
+    val onlineSpeech = remember {
         runCatching {
-            if (android.os.Build.VERSION.SDK_INT >= 31 &&
-                android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-            ) {
-                // اندروید ۱۲+: موتور تشخیص روی دستگاه — بدون اینترنت کار می‌کند
-                android.speech.SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-            } else if (android.speech.SpeechRecognizer.isRecognitionAvailable(context)) {
+            if (android.speech.SpeechRecognizer.isRecognitionAvailable(context)) {
                 android.speech.SpeechRecognizer.createSpeechRecognizer(context)
             } else null
         }.getOrNull()
     }
+    val offlineDeviceSpeech = remember {
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 31 &&
+                android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+            ) {
+                android.speech.SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            } else null
+        }.getOrNull()
+    }
 
-    // آزادسازی منبع تشخیص گفتار هنگام خروج از صفحه
-    DisposableEffect(speech) {
-        onDispose { runCatching { speech?.destroy() } }
+    DisposableEffect(onlineSpeech, offlineDeviceSpeech) {
+        onDispose {
+            runCatching { onlineSpeech?.destroy() }
+            runCatching { offlineDeviceSpeech?.destroy() }
+        }
     }
     DisposableEffect(Unit) {
         onDispose { OfflineSpeechModel.stopListening() }
@@ -152,7 +210,7 @@ fun MealLogScreen(nav: NavHostController) {
                         dayId = today, mealType = selectedMeal, foodId = null,
                         name = f.name, grams = f.grams, kcal = f.kcal,
                         protein = f.protein, carb = f.carb, fat = f.fat,
-                        source = ir.taghziehoshmand.app.data.model.FoodSource.AI_PHOTO
+                        source = FoodSource.AI_PHOTO
                     )
                 )
             }
@@ -162,7 +220,6 @@ fun MealLogScreen(nav: NavHostController) {
         }
     }
 
-    /** استخراج غذا از متن — مسیر مشترک گفتار و تایپ دستی؛ آفلاین هم کار می‌کند */
     fun extractFromText(text: String) {
         if (text.isBlank()) return
         voiceTranscript = text
@@ -170,20 +227,19 @@ fun MealLogScreen(nav: NavHostController) {
         voiceMessage = null
         voiceState = "extracting"
         scope.launch {
-            // نسخهٔ ۱.۹: استخراج صوتی کاملاً آفلاین — مطابقت مستقیم با پایگاه دادهٔ داخلی (مسیر ابری حذف شد)
-            val items = runCatching { VoiceParser.parse(text, container.foodDao.pool()) }
-                .getOrDefault(emptyList()).ifEmpty { null }
+            val res = runCatching { container.ai.parseVoiceFoods(text) }
+                .getOrNull()
             voiceState = "idle"
-            if (items.isNullOrEmpty()) {
-                voiceMessage = "غذایی از «$text» شناسایی نشد؛ دقیق‌تر بنویسید (مثلاً: یک بشقاب قورمه سبزی با برنج)."
+            if (res == null || res.items.isEmpty()) {
+                voiceMessage = "غذایی از «$text» شناسایی نشد؛ دقیق‌تر بگویید یا بنویسید (مثلاً: دو تخم‌مرغ سرخ‌شده و گوجه سرخ‌شده)."
             } else {
-                voiceItems = items
+                voiceItems = res.items
+                voiceFromCloud = res.fromCloud
                 showVoiceSheet = true
             }
         }
     }
 
-    /** تشخیص گفتار با موتور کاملاً آفلاین Vosk — بدون اینترنت و بدون سرویس گوگل (نسخهٔ ۱.۵.۳) */
     fun startVoskListening() {
         voiceState = "preparing"
         voiceMessage = null
@@ -210,25 +266,31 @@ fun MealLogScreen(nav: NavHostController) {
     }
 
     fun startListening() {
-        // اولویت با موتور گفتار آفلاین Vosk — اگر مدل دانلود شده باشد، تشخیص
-        // کاملاً روی دستگاه و بدون سرویس گوگل انجام می‌شود
-        if (OfflineSpeechModel.isReady(context)) {
+        // در حالت آفلاین اگر مدل آفلاین فارسی نصب است از همان استفاده کن
+        if (!isOnline && OfflineSpeechModel.isReady(context)) {
             startVoskListening()
             return
         }
-        val s = speech
+        val s = if (isOnline) (onlineSpeech ?: offlineDeviceSpeech) else (offlineDeviceSpeech ?: onlineSpeech)
         if (s == null) {
-            voiceMessage = "قابلیت تشخیص گفتار روی این دستگاه در دسترس نیست؛ از «نوشتن به‌جای گفتن» استفاده کنید یا مدل گفتار آفلاین را دانلود کنید."
+            if (OfflineSpeechModel.isReady(context)) {
+                startVoskListening()
+            } else {
+                showTextSheet = true
+                voiceMessage = "قابلیت تشخیص گفتار روی این دستگاه فعال نیست؛ جمله را بنویسید (آنلاین و آفلاین کار می‌کند)."
+            }
             return
         }
         voiceState = "listening"
         voiceMessage = null
+        voicePartial = ""
         val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
-            // اولویت با موتور آفلاین — اگر مدل آفلاین فارسی نبود، خطا به ورود دستی هدایت می‌شود
-            putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "مثلاً: دو کباب و نصف برنج خوردم")
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fa-IR")
+            putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, !isOnline)
+            putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "مثلاً: دو تخم‌مرغ سرخ‌شده و گوجه سرخ‌شده خوردم")
         }
         s.setRecognitionListener(object : android.speech.RecognitionListener {
             override fun onReadyForSpeech(params: android.os.Bundle?) {}
@@ -238,6 +300,15 @@ fun MealLogScreen(nav: NavHostController) {
             override fun onEndOfSpeech() { voiceState = "extracting" }
             override fun onError(error: Int) {
                 voiceState = "idle"
+                voicePartial = ""
+                if (OfflineSpeechModel.isReady(context) &&
+                    (error == android.speech.SpeechRecognizer.ERROR_NETWORK ||
+                        error == android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
+                        error == android.speech.SpeechRecognizer.ERROR_SERVER)
+                ) {
+                    startVoskListening()
+                    return
+                }
                 voiceMessage = when (error) {
                     android.speech.SpeechRecognizer.ERROR_NO_MATCH,
                     android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "صدایی شنیده نشد؛ دوباره تلاش کنید یا جمله را بنویسید."
@@ -245,11 +316,10 @@ fun MealLogScreen(nav: NavHostController) {
                     android.speech.SpeechRecognizer.ERROR_NETWORK,
                     android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
                     android.speech.SpeechRecognizer.ERROR_SERVER -> {
-                        // سرویس ابری در دسترس نیست → ورود دستی پیشنهاد می‌شود؛ استخراج آفلاین کار می‌کند
                         showTextSheet = true
-                        "تشخیص گفتار ابری در دسترس نیست؛ جملهٔ خود را بنویسید — استخراج غذا بدون اینترنت کار می‌کند ✍️"
+                        "سرویس گفتار ابری گوگل در دسترس نیست؛ جمله را بنویسید — استخراج غذا با متن کار می‌کند ✍️"
                     }
-                    else -> "تشخیص گفتار ناموفق بود؛ دوباره تلاش کنید یا جمله را بنویسید. برای تشخیص مطمئن و همیشه‌آفلاین، مدل گفتار فارسی را دانلود کنید."
+                    else -> "تشخیص گفتار ناموفق بود؛ دوباره تلاش کنید یا از «یا جمله را بنویسید» استفاده کنید."
                 }
             }
             override fun onResults(results: android.os.Bundle?) {
@@ -261,99 +331,62 @@ fun MealLogScreen(nav: NavHostController) {
                 }
                 extractFromText(text)
             }
-            override fun onPartialResults(partialResults: android.os.Bundle?) {}
+            override fun onPartialResults(partialResults: android.os.Bundle?) {
+                val p = partialResults?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (!p.isNullOrBlank()) voicePartial = p
+            }
             override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
         })
-        s.startListening(intent)
-    }
-
-    fun stopVoiceListening() {
-        runCatching { speech?.stopListening() }
-        OfflineSpeechModel.stopListening()
-    }
-
-    // ===== نسخهٔ ۱.۹: سنجش حجم غذا با عکس — تخمین گرم بر اساس بشقاب مرجع (کاملاً آفلاین) =====
-    var estArea by remember { mutableStateOf(0.0) }
-    var estQuality by remember { mutableStateOf(0) }
-    var showEstDialog by remember { mutableStateOf(false) }
-    // نسخهٔ ۱.۱۰.۲: نتیجهٔ تخمین ابری با مدل بینایی — null یعنی مسیر محلی
-    var cloudEst by remember { mutableStateOf<ir.taghziehoshmand.app.ai.AiEngine.PhotoEstimate?>(null) }
-    // نسخهٔ ۱.۱۰.۳: دلیل دقیق ناموفق‌بودن مسیر ابری (برای پیام شفاف به کاربر)
-    var cloudErr by remember { mutableStateOf<String?>(null) }
-    val estPhotoFile = remember { mutableStateOf<File?>(null) }
-    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val f = estPhotoFile.value
-        if (ok && f != null) {
-            scope.launch {
-                // نسخهٔ ۱.۱۰.۲: اول تخمین ابری با مدل بینایی (فقط با رضایت ابری)، وگرنه تخمین محلی
-                val bmp = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        context.contentResolver.openInputStream(Uri.fromFile(f))?.use {
-                            BitmapFactory.decodeStream(it, null, bounds)
-                        }
-                        var sample = 1
-                        while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
-                        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-                        context.contentResolver.openInputStream(Uri.fromFile(f))?.use {
-                            BitmapFactory.decodeStream(it, null, opts)
-                        }
-                    }.getOrNull()
-                }
-                cloudEst = null
-                cloudErr = null
-                if (bmp != null && container.prefs.settingsFlow.first().aiConsent == "online") {
-                    voiceMessage = "🤖 در حال تخمین ابری عکس…"
-                    val r = container.ai.estimatePhotoCloud(bmp)
-                    cloudEst = r.estimate
-                    cloudErr = r.error
-                }
-                val ce = cloudEst
-                if (ce != null) {
-                    estArea = 0.0
-                    estQuality = 3
-                    showEstDialog = true
-                } else {
-                    // نسخهٔ ۱.۱۰.۳: دلیل دقیق ناموفق‌بودن ابری را نشان بده، بعد تخمین محلی اصلاح‌شده
-                    cloudErr?.let { voiceMessage = it }
-                    val res = bmp?.let { PortionEstimator.estimate(it) }
-                    if (res != null && res.areaCm2 > 0.0) {
-                        estArea = res.areaCm2
-                        estQuality = res.quality
-                        showEstDialog = true
-                    } else if (cloudErr == null) {
-                        voiceMessage = "تحلیل عکس ممکن نشد؛ عکس را روشن‌تر و از بالا بگیرید"
-                    }
-                }
+        try {
+            s.startListening(intent)
+        } catch (_: Exception) {
+            voiceState = "idle"
+            if (OfflineSpeechModel.isReady(context)) {
+                startVoskListening()
+            } else {
+                showTextSheet = true
+                voiceMessage = "اجرای میکروفن ممکن نشد؛ جمله را تایپ کنید."
             }
         }
     }
+
+    fun stopVoiceListening() {
+        runCatching { onlineSpeech?.stopListening() }
+        runCatching { offlineDeviceSpeech?.stopListening() }
+        OfflineSpeechModel.stopListening()
+    }
+
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startListening()
         else voiceMessage = "برای ثبت صوتی، مجوز میکروفن را تأیید کنید."
     }
 
     fun startVoiceFlow() {
-        val granted = ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (granted) startListening() else micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) startListening() else micPermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     fun addFood(f: Food, grams: Double = f.servingGrams.toDouble(), meal: Int = selectedMeal) {
         scope.launch {
-            val factor = grams / 100.0
+            val snap = IranianFoodQuickHelper.calcNutrition(f, grams)
             container.mealDao.insert(
                 MealEntry(
                     dayId = today, mealType = meal, foodId = f.id,
-                    name = f.name, grams = grams,
-                    kcal = f.kcal100 * factor, protein = f.protein100 * factor,
-                    carb = f.carb100 * factor, fat = f.fat100 * factor,
-                    source = if (f.isCustom) ir.taghziehoshmand.app.data.model.FoodSource.CUSTOM else ir.taghziehoshmand.app.data.model.FoodSource.DATABASE
+                    name = f.name, grams = snap.grams,
+                    kcal = snap.kcal, protein = snap.protein,
+                    carb = snap.carb, fat = snap.fat,
+                    source = if (f.isCustom) FoodSource.CUSTOM else FoodSource.DATABASE
                 )
             )
             container.foodDao.incrementUse(f.id)
+            foodPoolVersion++
+            quickLogFeedback = "✅ «${f.name}» (${Fa.gram(snap.grams)} گرم • ${Fa.kcal(snap.kcal)} کالری) در ${MealType.names[meal]} ثبت شد"
         }
     }
+
+    val entered = rememberEntranceVisible()
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         CurvedHeader(
@@ -371,28 +404,39 @@ fun MealLogScreen(nav: NavHostController) {
             Spacer(Modifier.height(14.dp))
 
             // زبانه‌های وعده‌ها با جمع کالری هر وعده
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MealType.names.forEachIndexed { i, name ->
-                    val mealKcal = entries.filter { it.mealType == i }.sumOf { it.kcal }
-                    val selected = selectedMeal == i
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .background(
-                                if (selected) Teal else MaterialTheme.colorScheme.surfaceVariant,
-                                RoundedCornerShape(12.dp)
-                            )
-                            .clickable { selectedMeal = i }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(name, color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            Text(
-                                if (mealKcal > 0) Fa.kcal(mealKcal) + " کالری" else "—",
-                                color = if (selected) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 10.sp
-                            )
+            StaggeredFadeSlide(visible = entered, index = 0) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    MealType.names.forEachIndexed { i, name ->
+                        val mealKcal = entries.filter { it.mealType == i }.sumOf { it.kcal }
+                        val selected = selectedMeal == i
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) Teal else MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable { selectedMeal = i }
+                                .padding(horizontal = 4.dp, vertical = 10.dp)
+                                .testTag("meal_tab_$i"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    name,
+                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    if (mealKcal > 0) Fa.kcal(mealKcal) + " کالری" else "—",
+                                    color = if (selected) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -400,20 +444,67 @@ fun MealLogScreen(nav: NavHostController) {
 
             Spacer(Modifier.height(14.dp))
 
-            // لیست ثبت‌های این وعده
-            val mealEntries = entries.filter { it.mealType == selectedMeal }
-            if (mealEntries.isEmpty()) {
-                EmptyState("برای ${MealType.names[selectedMeal]} هنوز چیزی ثبت نشده است.\nاز دکمه‌های پایین غذا اضافه کنید.", "🍽")
-            } else {
-                mealEntries.forEach { e ->
+            // جستجوی فوری و ثبت سریع اقلام غذایی رایج ایرانی با محاسبه خودکار کالری
+            StaggeredFadeSlide(visible = entered, index = 1) {
+                QuickIranianFoodSearchCard(
+                    pool = foodPool,
+                    selectedMeal = selectedMeal,
+                    lastLoggedFeedback = quickLogFeedback,
+                    onQuickAdd = { food, grams -> addFood(food, grams, selectedMeal) },
+                    onOpenPortionSheet = { food ->
+                        portionSheetFood = food
+                        portionAlternatives = emptyList()
+                    },
+                    onOpenFullSearch = { q ->
+                        nav.navigate("foodSearch?meal=$selectedMeal&q=${Uri.encode(q)}")
+                    },
+                    onOpenScanner = { nav.navigate("scanner?meal=$selectedMeal") },
+                    onDismissFeedback = { quickLogFeedback = null }
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // لیست ثبت‌های این وعده با انیمیشن جابه‌جایی نرم بین وعده‌ها
+            StaggeredFadeSlide(visible = entered, index = 1) {
+                AnimatedContent(
+                    targetState = selectedMeal,
+                    transitionSpec = {
+                        directionalFadeSlideSpec(
+                            forward = targetState >= initialState,
+                            isRtl = isRtl,
+                            durationMs = 240
+                        )
+                    },
+                    label = "mealEntriesTabTransition"
+                ) { activeMeal ->
+                    val mealEntries = entries.filter { it.mealType == activeMeal }
+                    Column(Modifier.fillMaxWidth()) {
+                        if (mealEntries.isEmpty()) {
+                            EmptyState("برای ${MealType.names[activeMeal]} هنوز چیزی ثبت نشده است.\nمی‌توانید با عکس غذا، جستجو، بارکد یا ثبت صوتی اضافه کنید.", "🍽")
+                        } else {
+                            mealEntries.forEach { e ->
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                     ) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(e.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(e.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                                    if (e.source == FoodSource.AI_PHOTO) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Box(
+                                            Modifier
+                                                .background(Teal.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text("AI", color = Teal, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
                                 Text(
                                     "${Fa.gram(e.grams)} گرم • ${Fa.kcal(e.kcal)} کالری",
                                     style = MaterialTheme.typography.bodySmall,
@@ -425,8 +516,14 @@ fun MealLogScreen(nav: NavHostController) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            IconButton(onClick = { scope.launch { container.mealDao.delete(e.id) } }) {
+                            IconButton(
+                                onClick = { scope.launch { container.mealDao.delete(e.id) } },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
                                 Icon(Icons.Filled.Delete, "حذف", tint = Color(0xFFEF4444))
+                            }
+                        }
+                    }
                             }
                         }
                     }
@@ -435,34 +532,9 @@ fun MealLogScreen(nav: NavHostController) {
 
             Spacer(Modifier.height(14.dp))
 
-            // ثبت سریع پرمصرف‌ها
-            val quick = (favorites.ifEmpty { frequent }).take(8)
-            if (quick.isNotEmpty()) {
-                Text("ثبت سریع ⚡", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
-                Spacer(Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(quick) { f ->
-                        Box(
-                            Modifier
-                                .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp))
-                                .clickable { addFood(f) }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(f.name, fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                Text(
-                                    "${Fa.kcal(f.kcal100 * f.servingGrams / 100)} کالری • ${f.servingLabel}",
-                                    fontSize = 10.sp,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-            }
-
             // از برنامه غذایی امروز
+            StaggeredFadeSlide(visible = entered, index = 2) {
+                Column {
             if (planItems.isNotEmpty()) {
                 Text("از برنامه غذایی امروز 📋", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
                 Spacer(Modifier.height(8.dp))
@@ -483,7 +555,9 @@ fun MealLogScreen(nav: NavHostController) {
                             }
                             Box(
                                 Modifier
-                                    .background(Teal.copy(alpha = 0.15f), RoundedCornerShape(10.dp))
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Teal.copy(alpha = 0.15f))
                                     .clickable {
                                         scope.launch {
                                             container.mealDao.insert(
@@ -496,7 +570,8 @@ fun MealLogScreen(nav: NavHostController) {
                                             planItems = container.planDao.forDay(today)
                                         }
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text("ثبت ✓", color = Teal, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
@@ -505,23 +580,28 @@ fun MealLogScreen(nav: NavHostController) {
                 }
                 Spacer(Modifier.height(8.dp))
             }
+                }
+            }
 
             // جمع کل روز
+            StaggeredFadeSlide(visible = entered, index = 3) {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
                         Text("جمع کل امروز", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
                             "${Fa.kcal(dayKcal)} از ${Fa.kcal(profile?.targets()?.targetKcal ?: 2000.0)} کیلوکالری",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = Teal
+                            style = MaterialTheme.typography.titleLarge,
+                            color = Teal,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Spacer(Modifier.weight(1f))
                     Column(horizontalAlignment = Alignment.End) {
                         Text("پروتئین ${Fa.d(protein)} گرم", style = MaterialTheme.typography.bodySmall)
                         Text("کربوهیدرات ${Fa.d(carb)} گرم", style = MaterialTheme.typography.bodySmall)
@@ -529,93 +609,159 @@ fun MealLogScreen(nav: NavHostController) {
                     }
                 }
             }
+            }
 
             Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PrimaryButton(
-                    text = "افزودن غذا",
-                    emoji = "➕",
-                    modifier = Modifier.weight(1f),
-                    onClick = { nav.navigate("foodSearch?meal=$selectedMeal") }
-                )
-                Box(Modifier.weight(1f)) {
-                    PrimaryButton(
-                        text = "اسکن بارکد",
-                        emoji = "📷",
-                        onClick = { nav.navigate("scanner?meal=$selectedMeal") }
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            PrimaryButton(
-                text = when (voiceState) {
-                    "preparing" -> "در حال آماده‌سازی موتور گفتار آفلاین…"
-                    "listening" -> "در حال شنیدن… برای پایان گفتار بزنید"
-                    "extracting" -> "در حال استخراج غذاها…"
-                    else -> "ثبت صوتی غذا"
-                },
-                emoji = when (voiceState) {
-                    "preparing" -> "⏳"
-                    "listening" -> "⏹"
-                    "extracting" -> "⏳"
-                    else -> "🎤"
-                },
-                enabled = voiceState == "idle" || voiceState == "preparing" || voiceState == "listening",
-                container = Color(0xFF0E7490),
-                onClick = {
-                    if (voiceState == "preparing" || voiceState == "listening") {
-                        // پایان گفتار — نتیجهٔ شنیده‌شده استخراج می‌شود
-                        voiceState = "idle"
-                        stopVoiceListening()
-                    } else {
-                        startVoiceFlow()
+
+            // کارت تخمین کالری با عکس غذا (Gemini Multimodal + فال‌بک آفلاین)
+            StaggeredFadeSlide(visible = entered, index = 4) {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, Teal.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            painter = painterResource(R.drawable.img_photo_scan_1797010832737),
+                            contentDescription = "تخمین کالری با عکس غذا",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "تخمین کالری با عکس غذا (GLM-4.6V-Flash)",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                "عکس بشقاب را بفرستید تا نوع غذا، وزن تقریبی و کالری خودکار محاسبه شود.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = { photoController.startCamera(selectedMeal) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("meal_photo_camera_button")
+                        ) {
+                            Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("دوربین غذا", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = { photoController.startGallery(selectedMeal) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("meal_photo_gallery_button")
+                        ) {
+                            Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("انتخاب از گالری", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
-            )
-            Spacer(Modifier.height(8.dp))
-            PrimaryButton(
-                text = "سنجش حجم با عکس — تخمین گرم غذا",
-                emoji = "📏",
-                container = ir.taghziehoshmand.app.ui.theme.Navy,
-                onClick = {
-                    runCatching {
-                        val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-                        val f = File(dir, "estimate_${System.currentTimeMillis()}.jpg")
-                        estPhotoFile.value = f
-                        cameraLauncher.launch(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f))
-                    }
-                }
-            )
-            // نمایش زندهٔ جملهٔ در حال شنیده‌شدن (موتور آفلاین Vosk)
-            if ((voiceState == "listening" || voiceState == "preparing") && voicePartial.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "شنیده شد: «$voicePartial»",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Teal,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
-            // ورود دستی به‌جای گفتار — حتی کامل آفلاین کار می‌کند (نسخهٔ ۱.۵.۲)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "یا جمله را بنویسید ✍️",
-                color = Teal,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showTextSheet = true }
-                    .padding(vertical = 6.dp)
-            )
-            voiceMessage?.let {
-                Spacer(Modifier.height(6.dp))
-                Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xFFEF4444))
             }
 
-            // کارت دانلود موتور گفتار آفلاین (نسخهٔ ۱.۵.۳) — تا وقتی مدل نصب نیست نمایش داده می‌شود
+            Spacer(Modifier.height(12.dp))
+            StaggeredFadeSlide(visible = entered, index = 5) {
+                Column {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        PrimaryButton(
+                            text = "افزودن غذا",
+                            emoji = "➕",
+                            modifier = Modifier.weight(1f).testTag("meal_add_search_button"),
+                            onClick = { nav.navigate("foodSearch?meal=$selectedMeal") }
+                        )
+                        PrimaryButton(
+                            text = "اسکن بارکد",
+                            emoji = "📷",
+                            modifier = Modifier.weight(1f).testTag("meal_scan_barcode_button"),
+                            onClick = { nav.navigate("scanner?meal=$selectedMeal") }
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    PrimaryButton(
+                        text = when (voiceState) {
+                            "preparing" -> "در حال آماده‌سازی موتور گفتار…"
+                            "listening" -> "در حال شنیدن… برای پایان بزنید"
+                            "extracting" -> "در حال استخراج هوشمند غذاها…"
+                            else -> if (isOnline) "ثبت صوتی غذا (آنلاین + آفلاین)" else "ثبت صوتی غذا (آفلاین)"
+                        },
+                        emoji = when (voiceState) {
+                            "preparing" -> "⏳"
+                            "listening" -> "⏹"
+                            "extracting" -> "⏳"
+                            else -> "🎤"
+                        },
+                        enabled = voiceState == "idle" || voiceState == "preparing" || voiceState == "listening",
+                        container = Color(0xFF0E7490),
+                        modifier = Modifier.testTag("meal_voice_button"),
+                        onClick = {
+                            if (voiceState == "preparing" || voiceState == "listening") {
+                                voiceState = "idle"
+                                stopVoiceListening()
+                            } else {
+                                startVoiceFlow()
+                            }
+                        }
+                    )
+
+                    AnimatedFormSection(visible = (voiceState == "listening" || voiceState == "preparing") && voicePartial.isNotBlank()) {
+                        Column {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "شنیده شد: «$voicePartial»",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Teal,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .clickable { showTextSheet = true }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "یا جمله را بنویسید ✍️",
+                            color = Teal,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    AnimatedFormSection(visible = voiceMessage != null) {
+                        voiceMessage?.let { msg ->
+                            Column {
+                                Spacer(Modifier.height(4.dp))
+                                Text(msg, style = MaterialTheme.typography.bodySmall, color = Color(0xFFEF4444))
+                            }
+                        }
+                    }
+                }
+            }
+
             if (!OfflineSpeechModel.isReady(context)) {
                 Spacer(Modifier.height(8.dp))
                 Card(
@@ -640,7 +786,7 @@ fun MealLogScreen(nav: NavHostController) {
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 Text(
-                                    "${Fa.num((st.downloaded / 1_000_000L).toInt())} از ${Fa.num((st.total / 1_000_000L).toInt())} مگابایت — می‌توانید از برنامه خارج شوید؛ دانلود با نوتیفیکیشن سیستم در پس‌زمینه ادامه دارد.",
+                                    "${Fa.num((st.downloaded / 1_000_000L).toInt())} از ${Fa.num((st.total / 1_000_000L).toInt())} مگابایت — دانلود در پس‌زمینه ادامه دارد.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -676,7 +822,7 @@ fun MealLogScreen(nav: NavHostController) {
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    "اگر ثبت صوتی پیام «گفتار ناموفق بود» می‌دهد، این مدل مشکل را حل می‌کند: یک بار حدود ۱٫۷ گیگابایت دانلود می‌شود و پس از آن تشخیص گفتار کاملاً روی خود گوشی و حتی بدون اینترنت کار می‌کند.",
+                                    "برای تشخیص گفتار آفلاین روی دستگاه (۱٫۷ گیگابایت)، می‌توانید مدل گفتار فارسی را دانلود کنید.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -684,7 +830,7 @@ fun MealLogScreen(nav: NavHostController) {
                                 PrimaryButton(
                                     text = "دانلود مدل گفتار آفلاین (۱٫۷ گیگابایت)",
                                     emoji = "⬇️",
-                                    container = ir.taghziehoshmand.app.ui.theme.Navy,
+                                    container = Teal,
                                     onClick = { OfflineSpeechModel.startDownload(context) }
                                 )
                             }
@@ -692,15 +838,30 @@ fun MealLogScreen(nav: NavHostController) {
                     }
                 }
             }
-            Spacer(Modifier.height(120.dp))
+            Spacer(Modifier.height(24.dp))
         }
     }
 
     // شیت تأیید غذاهای شناسایی‌شده از گفتار یا نوشتار
     if (showVoiceSheet) {
         ModalBottomSheet(onDismissRequest = { showVoiceSheet = false }) {
-            Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 24.dp)) {
-                Text("غذاها از گفتار شما", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Column(Modifier.padding(horizontal = 18.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("غذاها از گفتار شما", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            if (voiceFromCloud) "✨ هوشمند آنلاین" else "⚡ پایگاه داده آفلاین",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
                 Spacer(Modifier.height(4.dp))
                 Text("«$voiceTranscript»", style = MaterialTheme.typography.bodySmall, color = Teal)
                 Spacer(Modifier.height(10.dp))
@@ -736,7 +897,6 @@ fun MealLogScreen(nav: NavHostController) {
         }
     }
 
-    // ورود دستی جملهٔ غذایی — مسیر جایگزین گفتار (کاملاً آفلاین)
     if (showTextSheet) {
         AlertDialog(
             onDismissRequest = { showTextSheet = false },
@@ -744,11 +904,11 @@ fun MealLogScreen(nav: NavHostController) {
             text = {
                 Column {
                     Text(
-                        "این روش حتی بدون اینترنت کار می‌کند. مثلاً بنویسید:",
+                        if (isOnline) "به‌صورت هوشمند (آنلاین و آفلاین) غذاها را جدا می‌کند:" else "بدون اینترنت هم کار می‌کند. مثلاً بنویسید:",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Text("«دو کباب و یک بشقاب برنج خوردم»", style = MaterialTheme.typography.bodySmall, color = Teal)
+                    Text("«دو تخم‌مرغ سرخ‌شده و گوجه سرخ‌شده و یک کف دست نان»", style = MaterialTheme.typography.bodySmall, color = Teal)
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = manualText,
@@ -775,62 +935,44 @@ fun MealLogScreen(nav: NavHostController) {
         )
     }
 
-    // نسخهٔ ۱.۹: نتیجهٔ سنجش حجم از عکس
-    if (showEstDialog) {
-        AlertDialog(
-            onDismissRequest = { showEstDialog = false },
-            title = { Text(if (estQuality == 3) "تخمین ابری از عکس 🤖" else "تخمین حجم از عکس 📏", color = MaterialTheme.colorScheme.onSurface) },
-            text = {
-                Column {
-                    val ce = cloudEst
-                    if (estQuality == 3 && ce != null) {
-                        Text(
-                            "🤖 غذای شناسایی‌شده: ${ce.foodName}\n" +
-                                "مقدار تخمینی: ${Fa.num(ce.grams)} گرم" +
-                                if (ce.note.isNotBlank()) "\n${ce.note}" else "",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    } else {
-                        Text(
-                            "مساحت تقریبی غذا روی بشقاب: ${Fa.num(String.format(java.util.Locale.US, "%.0f", estArea))} سانتی‌متر مربع",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        when (estQuality) {
-                            3 -> "تخمین با مدل بینایی ابری انجام شد؛ در برگهٔ افزودن قابل اصلاح است"
-                            2 -> "کیفیت تشخیص: خوب — بشقاب پیدا شد و مقیاس درست است"
-                            1 -> "کیفیت: متوسط — بشقاب پیدا نشد؛ تخمین از عرض تصویر"
-                            else -> "تخمین نامطمئن — بعد از انتخاب غذا مقدار را دستی اصلاح کنید"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Teal
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "بعد از انتخاب غذا، مقدار گرم بر اساس ضخامت و چگالی همان دستهٔ غذایی تخمین زده می‌شود (دقت حدود ±۳۰٪) و قابل اصلاح است.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+    PhotoCalorieSheet(
+        controller = photoController,
+        onOpenFoodSearch = { mealType, areaTenths, grams, query ->
+            nav.navigate("foodSearch?meal=$mealType&area=$areaTenths&grams=$grams&q=${Uri.encode(query)}")
+        }
+    )
+
+    portionSheetFood?.let { activeFood ->
+        val dailyTarget = profile?.targets()?.targetKcal ?: 2000.0
+        QuickPortionCalorieSheet(
+            food = activeFood,
+            mealType = selectedMeal,
+            remainingTodayKcal = dailyTarget - dayKcal,
+            onDismiss = {
+                portionSheetFood = null
+                portionAlternatives = emptyList()
+            },
+            onAdd = { f, grams ->
+                addFood(f, grams, selectedMeal)
+                portionSheetFood = null
+                portionAlternatives = emptyList()
+            },
+            onToggleFavorite = { f ->
+                scope.launch {
+                    container.foodDao.setFavorite(f.id, !f.favorite)
+                    portionSheetFood = f.copy(favorite = !f.favorite)
+                    foodPoolVersion++
                 }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    showEstDialog = false
-                    val ce = cloudEst
-                    if (estQuality == 3 && ce != null) {
-                        // نسخهٔ ۱.۱۰.۲: گرم ابری + پیش‌پرکردن جستجو با نام غذای شناسایی‌شده
-                        nav.navigate("foodSearch?meal=$selectedMeal&area=0&grams=${ce.grams}&q=${android.net.Uri.encode(ce.foodName)}")
-                    } else {
-                        nav.navigate("foodSearch?meal=$selectedMeal&area=${(estArea * 10).toInt()}")
-                    }
-                }) { Text("انتخاب غذا", color = Teal) }
+            onAlternatives = { f ->
+                scope.launch {
+                    portionAlternatives = SnackSuggester.lowerCalorieAlternatives(foodPool.ifEmpty { container.foodDao.pool() }, f)
+                }
             },
-            dismissButton = {
-                TextButton(onClick = { showEstDialog = false }) { Text("بی‌خیال") }
+            alternatives = portionAlternatives,
+            onPickAlternative = { alt ->
+                portionSheetFood = alt
+                portionAlternatives = emptyList()
             }
         )
     }

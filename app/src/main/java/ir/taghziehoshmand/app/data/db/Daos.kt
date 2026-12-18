@@ -268,4 +268,7 @@ interface StepDao {
 
     @Query("SELECT * FROM steps WHERE dayId BETWEEN :from AND :to ORDER BY dayId")
     suspend fun between(from: Long, to: Long): List<StepLog>
+
+    @Query("DELETE FROM steps")
+    suspend fun clearAll()
 }

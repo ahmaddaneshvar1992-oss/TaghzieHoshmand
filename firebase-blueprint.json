@@ -1,0 +1,348 @@
+{
+  "entities": {
+    "CloudBackupMeta": {
+      "title": "CloudBackupMeta",
+      "description": "Metadata, profile, settings, and summary counts for a user's Google Cloud backup.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this backup."
+        },
+        "email": {
+          "type": "string",
+          "description": "Google account email associated with the backup."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Google account display name."
+        },
+        "appVersion": {
+          "type": "string",
+          "description": "Application version that created the backup."
+        },
+        "deviceTimeMs": {
+          "type": "integer",
+          "description": "Client epoch milliseconds when backup ran."
+        },
+        "mealsCount": {
+          "type": "integer",
+          "description": "Total backed-up meal entries."
+        },
+        "watersCount": {
+          "type": "integer",
+          "description": "Total backed-up water logs."
+        },
+        "exercisesCount": {
+          "type": "integer",
+          "description": "Total backed-up exercise logs."
+        },
+        "weightsCount": {
+          "type": "integer",
+          "description": "Total backed-up weight logs."
+        },
+        "stepsCount": {
+          "type": "integer",
+          "description": "Total backed-up daily step logs."
+        },
+        "customFoodsCount": {
+          "type": "integer",
+          "description": "Total backed-up custom user foods."
+        },
+        "planItemsCount": {
+          "type": "integer",
+          "description": "Total backed-up meal plan items."
+        },
+        "remindersCount": {
+          "type": "integer",
+          "description": "Total backed-up reminders."
+        },
+        "hasProfile": {
+          "type": "boolean",
+          "description": "Whether a valid user body profile is stored."
+        },
+        "profileName": {
+          "type": "string",
+          "description": "User's profile name."
+        },
+        "profileGender": {
+          "type": "string",
+          "enum": ["MALE", "FEMALE"],
+          "description": "User's profile gender."
+        },
+        "profileAge": {
+          "type": "integer",
+          "description": "User's age in years."
+        },
+        "profileHeightCm": {
+          "type": "number",
+          "description": "User's height in centimeters."
+        },
+        "profileWeightKg": {
+          "type": "number",
+          "description": "User's weight in kilograms."
+        },
+        "profileGoalWeightKg": {
+          "type": "number",
+          "description": "User's target weight in kilograms."
+        },
+        "profileActivity": {
+          "type": "string",
+          "description": "ActivityLevel enum name."
+        },
+        "profileGoal": {
+          "type": "string",
+          "description": "Goal enum name."
+        },
+        "profileTargetKcal": {
+          "type": "number",
+          "description": "Daily calorie target."
+        },
+        "profileProteinG": {
+          "type": "number",
+          "description": "Daily protein target in grams."
+        },
+        "profileCarbG": {
+          "type": "number",
+          "description": "Daily carbohydrate target in grams."
+        },
+        "profileFatG": {
+          "type": "number",
+          "description": "Daily fat target in grams."
+        },
+        "profileWaterGoalMl": {
+          "type": "integer",
+          "description": "Daily water goal in milliliters."
+        },
+        "profileStepGoal": {
+          "type": "integer",
+          "description": "Daily step goal."
+        },
+        "profileCreatedAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds when profile was created."
+        },
+        "darkMode": {
+          "type": "string",
+          "enum": ["SYSTEM", "LIGHT", "DARK"],
+          "description": "ThemeMode enum name."
+        },
+        "ramadanMode": {
+          "type": "boolean",
+          "description": "Whether Ramadan fasting mode is enabled."
+        },
+        "suhoorMinute": {
+          "type": "integer",
+          "description": "Suhoor minute of day (0..1439)."
+        },
+        "iftarMinute": {
+          "type": "integer",
+          "description": "Iftar minute of day (0..1439)."
+        },
+        "dynamicColor": {
+          "type": "boolean",
+          "description": "Whether Material You dynamic color is enabled."
+        },
+        "biometricUnlock": {
+          "type": "boolean",
+          "description": "Whether biometric unlock is enabled."
+        },
+        "periodicReminder": {
+          "type": "boolean",
+          "description": "Whether periodic reminder is enabled."
+        },
+        "smartMealReminder": {
+          "type": "boolean",
+          "description": "Whether smart meal reminder is enabled."
+        },
+        "aiConsent": {
+          "type": "string",
+          "description": "AI mode preference (online, offline, or empty)."
+        },
+        "aiMemory": {
+          "type": "string",
+          "description": "Long-term AI coach memory summary."
+        },
+        "autoCloudBackup": {
+          "type": "boolean",
+          "description": "Whether automatic cloud backup is enabled."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the backup record was first created (clients must submit FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the backup record was last updated (clients must submit FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "email",
+        "displayName",
+        "appVersion",
+        "deviceTimeMs",
+        "mealsCount",
+        "watersCount",
+        "exercisesCount",
+        "weightsCount",
+        "stepsCount",
+        "customFoodsCount",
+        "planItemsCount",
+        "remindersCount",
+        "hasProfile",
+        "profileName",
+        "profileGender",
+        "profileAge",
+        "profileHeightCm",
+        "profileWeightKg",
+        "profileGoalWeightKg",
+        "profileActivity",
+        "profileGoal",
+        "profileTargetKcal",
+        "profileProteinG",
+        "profileCarbG",
+        "profileFatG",
+        "profileWaterGoalMl",
+        "profileStepGoal",
+        "profileCreatedAt",
+        "darkMode",
+        "ramadanMode",
+        "suhoorMinute",
+        "iftarMinute",
+        "dynamicColor",
+        "biometricUnlock",
+        "periodicReminder",
+        "smartMealReminder",
+        "aiConsent",
+        "aiMemory",
+        "autoCloudBackup",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BackupEntryDoc": {
+      "title": "BackupEntryDoc",
+      "description": "Normalized individual data record belonging to a user's cloud backup.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this entry."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["meal", "water", "exercise", "weight", "step", "food", "plan", "reminder"],
+          "description": "Entity type stored in this entry."
+        },
+        "dayId": {
+          "type": "integer",
+          "description": "Epoch day identifier."
+        },
+        "intA": {
+          "type": "integer",
+          "description": "Primary integer attribute (mealType, ml, minutes, steps, servingGrams, or reminder type)."
+        },
+        "intB": {
+          "type": "integer",
+          "description": "Secondary integer attribute (source, useCount, or reminder hour)."
+        },
+        "intC": {
+          "type": "integer",
+          "description": "Tertiary integer attribute (reminder minute)."
+        },
+        "intD": {
+          "type": "integer",
+          "description": "Quaternary integer attribute (reminder daysMask)."
+        },
+        "numA": {
+          "type": "number",
+          "description": "Numeric attribute A (grams, met, weightKg, or kcal100)."
+        },
+        "numB": {
+          "type": "number",
+          "description": "Numeric attribute B (kcal or protein100)."
+        },
+        "numC": {
+          "type": "number",
+          "description": "Numeric attribute C (protein or carb100)."
+        },
+        "numD": {
+          "type": "number",
+          "description": "Numeric attribute D (carb or fat100)."
+        },
+        "numE": {
+          "type": "number",
+          "description": "Numeric attribute E (fat)."
+        },
+        "flag": {
+          "type": "boolean",
+          "description": "Boolean attribute (favorite, plan done, or reminder enabled)."
+        },
+        "textA": {
+          "type": "string",
+          "description": "Primary text attribute (food name, exercise name, weight note, or reminder title)."
+        },
+        "textB": {
+          "type": "string",
+          "description": "Secondary text attribute (food category)."
+        },
+        "textC": {
+          "type": "string",
+          "description": "Tertiary text attribute (servingLabel)."
+        },
+        "textD": {
+          "type": "string",
+          "description": "Quaternary text attribute (barcode)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when entry was created (clients must submit FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when entry was updated (clients must submit FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "kind",
+        "dayId",
+        "intA",
+        "intB",
+        "intC",
+        "intD",
+        "numA",
+        "numB",
+        "numC",
+        "numD",
+        "numE",
+        "flag",
+        "textA",
+        "textB",
+        "textC",
+        "textD",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/backups/{backupId}": {
+      "schema": {
+        "$ref": "#/entities/CloudBackupMeta"
+      },
+      "description": "Per-user cloud backup metadata, profile, and settings snapshot."
+    },
+    "/users/{userId}/backup_entries/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/BackupEntryDoc"
+      },
+      "description": "Per-user individual backed-up nutrition, water, weight, exercise, step, custom food, plan, and reminder records."
+    }
+  }
+}

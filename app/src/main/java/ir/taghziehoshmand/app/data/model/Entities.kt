@@ -126,7 +126,7 @@ data class PlanItem(
 @Entity(tableName = "reminders")
 data class Reminder(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val type: Int,                    // 0 وعده، 1 آب، 2 وزن
+    val type: Int,                    // 0 وعده، 1 آب، 2 وزن، 3 میان‌وعده
     val title: String,
     val hour: Int,
     val minute: Int,

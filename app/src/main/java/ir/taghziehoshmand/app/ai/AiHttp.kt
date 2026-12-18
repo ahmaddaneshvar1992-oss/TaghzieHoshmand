@@ -5,10 +5,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -23,8 +27,7 @@ import java.nio.charset.StandardCharsets
 data class AiMsg(val role: String, val content: Any)
 
 /**
- * کلاینت سبک برای هر سرویس سازگار با OpenAI (OpenAI، OpenRouter، Groq، Ollama و…)
- * کاربر آدرس پایه، کلید و نام مدل را در تنظیمات وارد می‌کند.
+ * کلاینت سبک برای هر سرویس سفارشی سازگار با OpenAI (اختیاری در تنظیمات)
  */
 object AiHttp {
 
@@ -36,8 +39,12 @@ object AiHttp {
     private val retryDelays = listOf(1500L, 4000L)
 
     suspend fun chat(
-        baseUrl: String, apiKey: String, model: String,
-        messages: List<AiMsg>, maxTokens: Int = 900, temperature: Double = 0.7
+        baseUrl: String,
+        apiKey: String,
+        model: String,
+        messages: List<AiMsg>,
+        maxTokens: Int = 900,
+        temperature: Double = 0.7
     ): String = withContext(Dispatchers.IO) {
         val body = buildJsonObject {
             put("model", model)
@@ -53,20 +60,34 @@ object AiHttp {
             })
         }.toString()
 
-        // تا ۳ تلاش با تأخیر برای خطاهای گذرا (۴۰۲/۴۲۹/۵xx/قطعی لحظه‌ای شبکه)
         repeat(retryDelays.size + 1) { attempt ->
             try {
                 return@withContext chatOnce(baseUrl, apiKey, body)
             } catch (e: AiServiceException) {
                 if (!e.retryable || attempt == retryDelays.size) throw e
                 delay(retryDelays[attempt])
-            } catch (e: java.io.IOException) {
-                if (attempt == retryDelays.size)
+            } catch (_: java.io.IOException) {
+                if (attempt == retryDelays.size) {
                     throw AiServiceException(false, "ارتباط با سرویس ابری برقرار نشد؛ اتصال اینترنت را بررسی کنید.")
+                }
                 delay(retryDelays[attempt])
             }
         }
         throw AiServiceException(false, "سرویس ابری پاسخ نداد؛ لطفاً دوباره امتحان کنید.")
+    }
+
+    suspend fun streamChat(
+        baseUrl: String,
+        apiKey: String,
+        model: String,
+        messages: List<AiMsg>,
+        maxTokens: Int = 900,
+        temperature: Double = 0.7,
+        onPartial: (String) -> Unit = {}
+    ): String {
+        val reply = chat(baseUrl, apiKey, model, messages, maxTokens, temperature)
+        if (reply.isNotBlank()) onPartial(reply)
+        return reply
     }
 
     private fun chatOnce(baseUrl: String, apiKey: String, body: String): String {
@@ -84,17 +105,16 @@ object AiHttp {
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() } ?: ""
-            if (code !in 200..299) throw httpError(code, text)
+            if (code !in 200..299) throw httpError(code)
             return extractContent(text)
         } finally {
             conn.disconnect()
         }
     }
 
-    /** تبدیل خطای HTTP به پیام فارسی قابل‌فهم؛ ۴۰۲/۴۲۹/۵xx گذرا هستند و تلاش مجدد می‌شوند */
-    private fun httpError(code: Int, body: String): AiServiceException {
+    private fun httpError(code: Int): AiServiceException {
         val msg = when {
-            code == 402 -> "سهمیه رایگان سرویس ابری موقتاً تمام شده است؛ چند دقیقه بعد دوباره امتحان کنید یا در «تنظیمات ← هوش مصنوعی» یک سرویس شخصی معرفی کنید."
+            code == 402 -> "سهمیه سرویس ابری موقتاً تمام شده است؛ چند دقیقه بعد دوباره امتحان کنید."
             code == 429 -> "ترافیک سرویس ابری زیاد است؛ لطفاً کمی بعد دوباره امتحان کنید."
             code in 500..599 -> "سرور سرویس ابری موقتاً در دسترس نیست؛ کمی بعد دوباره امتحان کنید."
             code == 401 || code == 403 -> "کلید سرویس ابری نامعتبر است؛ «تنظیمات ← هوش مصنوعی» را بررسی کنید."
@@ -103,8 +123,8 @@ object AiHttp {
         return AiServiceException(code == 402 || code == 429 || code in 500..599, msg)
     }
 
-    private fun contentToJson(content: Any): kotlinx.serialization.json.JsonElement = when (content) {
-        is String -> kotlinx.serialization.json.JsonPrimitive(content)
+    private fun contentToJson(content: Any): JsonElement = when (content) {
+        is String -> JsonPrimitive(content)
         is List<*> -> buildJsonArray {
             content.forEach { part ->
                 when (part) {
@@ -118,7 +138,7 @@ object AiHttp {
                 }
             }
         }
-        else -> kotlinx.serialization.json.JsonPrimitive(content.toString())
+        else -> JsonPrimitive(content.toString())
     }
 
     data class ImagePart(val dataUrl: String)
@@ -129,14 +149,17 @@ object AiHttp {
         val choices = root.jsonObject["choices"] as? JsonArray ?: throw IllegalStateException("پاسخ نامعتبر")
         val message = (choices.firstOrNull()?.jsonObject?.get("message") as? JsonObject)
             ?: throw IllegalStateException("پاسخ بدون پیام")
-        val content = message["content"] ?: return ""
-        return when {
-            content is kotlinx.serialization.json.JsonPrimitive -> content.jsonPrimitive.content
+        val content = message["content"]
+        val text = when {
+            content == null || content is JsonNull -> ""
+            content is JsonPrimitive -> content.contentOrNull.orEmpty()
             content is JsonArray -> content.joinToString("\n") { el ->
-                el.jsonObject["text"]?.jsonPrimitive?.content ?: ""
+                (el as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull.orEmpty()
             }.trim()
             else -> content.toString()
         }.trim()
+        if (text.isNotBlank()) return text
+        return message["reasoning_content"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
     }
 
     suspend fun get(urlStr: String, headers: Map<String, String> = emptyMap()): String = withContext(Dispatchers.IO) {

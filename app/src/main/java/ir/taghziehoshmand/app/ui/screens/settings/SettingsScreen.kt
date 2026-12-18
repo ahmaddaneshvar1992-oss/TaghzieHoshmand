@@ -5,6 +5,9 @@ import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,11 +18,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -43,6 +48,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
@@ -60,10 +67,12 @@ import ir.taghziehoshmand.app.core.DayUtil
 import ir.taghziehoshmand.app.data.prefs.AiConfig
 import ir.taghziehoshmand.app.core.Fa
 import ir.taghziehoshmand.app.data.prefs.Settings
+import ir.taghziehoshmand.app.ui.components.BazaarPremiumCard
 import ir.taghziehoshmand.app.ui.components.CurvedHeader
 import ir.taghziehoshmand.app.ui.components.FaTextField
 import ir.taghziehoshmand.app.ui.components.PrimaryButton
 import ir.taghziehoshmand.app.ui.components.SectionTitle
+import ir.taghziehoshmand.app.ui.components.SupportContactCard
 import ir.taghziehoshmand.app.ui.screens.profile.ChoiceChip
 import ir.taghziehoshmand.app.ui.theme.Green
 import ir.taghziehoshmand.app.ui.theme.Navy
@@ -80,6 +89,7 @@ fun SettingsScreen(nav: NavHostController) {
     val scope = rememberCoroutineScope()
 
     val settings by container.prefs.settingsFlow.collectAsState(initial = Settings())
+    val profile by container.prefs.profileFlow.collectAsState(initial = null)
     val hcSync by container.prefs.hcSyncFlow.collectAsState(initial = false)
     var toast by remember { mutableStateOf<String?>(null) }
     // نسخهٔ ۱.۱۰: پیکربندی اختیاری سرویس ابری هوش مصنوعی
@@ -131,8 +141,16 @@ fun SettingsScreen(nav: NavHostController) {
         toast = if (it) "مجوز نوتیفیکیشن داده شد" else "بدون این مجوز یادآورها نمایش داده نمی‌شوند"
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        CurvedHeader(title = "تنظیمات", showBack = true, onBack = { nav.popBackStack() })
+    LaunchedEffect(toast) {
+        if (toast != null) {
+            delay(3500)
+            toast = null
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Column(Modifier.fillMaxSize()) {
+            CurvedHeader(title = "تنظیمات", showBack = true, onBack = { nav.popBackStack() })
         Column(
             Modifier
                 .fillMaxSize()
@@ -141,21 +159,40 @@ fun SettingsScreen(nav: NavHostController) {
         ) {
             Spacer(Modifier.height(14.dp))
 
+            // نسخه ویژه کافه‌بازار (Poolakey)
+            SectionTitle("نسخه ویژه کافه‌بازار 👑")
+            BazaarPremiumCard(onToast = { toast = it })
+
+            Spacer(Modifier.height(16.dp))
+
             // ظاهر
             SectionTitle("ظاهر و پوسته")
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(14.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         listOf(
-                            "سیستم" to ir.taghziehoshmand.app.ui.theme.ThemeMode.SYSTEM,
                             "روشن ☀️" to ir.taghziehoshmand.app.ui.theme.ThemeMode.LIGHT,
-                            "تیره 🌙" to ir.taghziehoshmand.app.ui.theme.ThemeMode.DARK
+                            "تیره 🌙" to ir.taghziehoshmand.app.ui.theme.ThemeMode.DARK,
+                            "سیستم" to ir.taghziehoshmand.app.ui.theme.ThemeMode.SYSTEM
                         ).forEach { (label, mode) ->
                             ChoiceChip(label, settings.darkMode == mode, Modifier.weight(1f)) {
-                                scope.launch { container.prefs.saveSettings(settings.copy(darkMode = mode)) }
+                                scope.launch {
+                                    container.prefs.saveSettings(settings.copy(darkMode = mode))
+                                    toast = when (mode) {
+                                        ir.taghziehoshmand.app.ui.theme.ThemeMode.LIGHT -> "تم روشن (سفید) فعال شد ☀️"
+                                        ir.taghziehoshmand.app.ui.theme.ThemeMode.DARK -> "تم تیره (دارک) فعال شد 🌙"
+                                        ir.taghziehoshmand.app.ui.theme.ThemeMode.SYSTEM -> "تم هماهنگ با سیستم فعال شد"
+                                    }
+                                }
                             }
                         }
                     }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "حالت پیش‌فرض هنگام نصب روشن (سفید) است؛ هر زمان بخواهید می‌توانید به حالت تیره تغییر دهید.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Spacer(Modifier.height(12.dp))
                     // رنگ پویا (Material You) — اندروید ۱۲ و بالاتر
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -257,43 +294,14 @@ fun SettingsScreen(nav: NavHostController) {
 
             Spacer(Modifier.height(16.dp))
 
-            // امنیت — ورود با اثر انگشت (نسخه ۱.۵.۱)
-            SectionTitle("امنیت 🔐")
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.padding(14.dp)) {
-                    val pinSaved by container.prefs.pinFlow.collectAsState(initial = null)
-                    val bioOk = remember {
-                        runCatching {
-                            androidx.biometric.BiometricManager.from(context)
-                                .canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
-                                androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS
-                        }.getOrDefault(false)
-                    }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("ورود با اثر انگشت", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                            Text(
-                                when {
-                                    pinSaved.isNullOrBlank() -> "ابتدا در ثبت‌نام رمز ۴ رقمی بگذارید تا قفل فعال شود"
-                                    !bioOk -> "این دستگاه حسگر اثر انگشت ندارد یا انگشتی ثبت نشده"
-                                    else -> "باز کردن برنامه با اثر انگشت به‌جای رمز ۴ رقمی"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = settings.biometricUnlock,
-                            enabled = bioOk && !pinSaved.isNullOrBlank(),
-                            onCheckedChange = { on ->
-                                scope.launch { container.prefs.saveSettings(settings.copy(biometricUnlock = on)) }
-                                toast = if (on) "ورود با اثر انگشت فعال شد ✅" else "ورود با اثر انگشت غیرفعال شد"
-                            },
-                            colors = SwitchDefaults.colors(checkedTrackColor = Teal)
-                        )
-                    }
-                }
-            }
+            // امنیت — تنظیم رمز ۴ رقمی اختیاری و اثر انگشت
+            SectionTitle("امنیت و قفل برنامه 🔐")
+            val pinSaved by container.prefs.pinFlow.collectAsState(initial = null)
+            SecuritySettingsCard(
+                pinSaved = pinSaved,
+                settings = settings,
+                onToast = { toast = it }
+            )
 
             Spacer(Modifier.height(16.dp))
 
@@ -371,129 +379,97 @@ fun SettingsScreen(nav: NavHostController) {
 
             Spacer(Modifier.height(16.dp))
 
-            Spacer(Modifier.height(16.dp))
-
-            // هوش مصنوعی — رضایت صریح + پیکربندی اختیاری سرویس ابری (نسخهٔ ۱.۱۰)
-            SectionTitle("هوش مصنوعی (ابری + آفلاین)")
+            // هوش مصنوعی — متصل مستقیم به GLM-4.7-Flash (متنی) و GLM-4.6V-Flash (عکس غذا) + آفلاین هوشمند
+            SectionTitle("هوش مصنوعی (GLM رایگان + آفلاین)")
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(14.dp)) {
                     Text(
-                        "حالت ابری فقط با رضایت شما فعال می‌شود: وضعیت روز (وعده‌ها، آب، ورزش، وزن) به سرویس رایگان چت‌بات فرستاده می‌شود. حالت «فقط آفلاین» بدون ارسال هیچ داده‌ای، از پایگاه دانش داخلی پاسخ می‌دهد.",
+                        "چت، تحلیل هفتگی و پردازش گفتار با مدل متنی رایگان GLM-4.7-Flash و تخمین کالری از عکس غذا با مدل بینایی رایگان GLM-4.6V-Flash انجام می‌شود. در صورت قطع اینترنت یا نبود کلید، پایگاه دانش داخلی و برآوردگر آفلاین بشقاب فعال می‌شوند.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ChoiceChip("🌐 ابری + آفلاین", settings.aiConsent == "online", Modifier.weight(1f)) {
-                            scope.launch { container.prefs.setAiConsent("online"); toast = "حالت ابری فعال شد — بدون اینترنت خودکار آفلاین می‌شود" }
+                        ChoiceChip("⚡ GLM-4.7-Flash + آفلاین", settings.aiConsent != "offline", Modifier.weight(1f)) {
+                            scope.launch { container.prefs.setAiConsent("online"); toast = "حالت GLM-4.7-Flash متنی فعال شد — بدون اینترنت خودکار آفلاین می‌شود" }
                         }
                         ChoiceChip("📵 فقط آفلاین", settings.aiConsent == "offline", Modifier.weight(1f)) {
                             scope.launch { container.prefs.setAiConsent("offline"); toast = "حالت فقط‌آفلاین — هیچ داده‌ای ارسال نمی‌شود" }
                         }
                     }
-                    if (settings.aiConsent == "online") {
+                    if (settings.aiConsent != "offline") {
                         Spacer(Modifier.height(10.dp))
-                        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-                        Text(
-                            "💡 برای تحلیل دقیق عکس غذا (نام و گرم)، یکی از دو پیش‌تنظیم زیر را لمس کنید تا آدرس و مدل خودکار پر شود؛ بعد فقط «کلید رایگان» سرویس را بگیرید (دکمه‌های کپی زیر) و در فیلد کلید بگذارید. تخمین حجم محلی بدون اینترنت هم کار می‌کند.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ChoiceChip("🔵 Gemini گوگل", aiModel.trim().startsWith("gemini"), Modifier.weight(1f)) {
-                                aiBase = "https://generativelanguage.googleapis.com/v1beta/openai"
-                                aiModel = "gemini-2.0-flash"
-                                toast = "پیش‌تنظیم Gemini اعمال شد — کلید رایگان را بگیرید و ذخیره کنید"
-                            }
-                            ChoiceChip("🟢 GLM زد‌آی", aiModel.trim().startsWith("glm"), Modifier.weight(1f)) {
-                                aiBase = "https://api.z.ai/api/paas/v4"
-                                aiModel = "glm-4.6v-flash"
-                                toast = "پیش‌تنظیم GLM اعمال شد — کلید رایگان را بگیرید و ذخیره کنید"
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "پیکربندی سرویس (با پیش‌تنظیم پر می‌شود؛ خالی بگذارید تا سرویس رایگان پیش‌فرض — فقط متن — استفاده شود):",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        FaTextField(value = aiBase, onValueChange = { aiBase = it }, label = "آدرس سرویس — فقط https پذیرفته می‌شود")
-                        Spacer(Modifier.height(6.dp))
-                        FaTextField(value = aiKey, onValueChange = { aiKey = it }, label = "کلید API (با Keystore رمزنگاری و ذخیره می‌شود)")
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 4.dp)) {
-                            Text(
-                                "📋 کپی لینک کلید رایگان Gemini",
-                                fontSize = 12.sp,
-                                color = Teal,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clickable {
-                                    clipboard.setText(androidx.compose.ui.text.AnnotatedString("https://aistudio.google.com/apikey"))
-                                    toast = "لینک کلید Gemini کپی شد — در مرورگر باز کنید"
-                                }
-                            )
-                            Text(
-                                "📋 کپی لینک کلید رایگان GLM",
-                                fontSize = 12.sp,
-                                color = Teal,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clickable {
-                                    clipboard.setText(androidx.compose.ui.text.AnnotatedString("https://z.ai/manage-apikey/apikey-list"))
-                                    toast = "لینک کلید GLM کپی شد — در مرورگر باز کنید"
-                                }
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        FaTextField(value = aiModel, onValueChange = { aiModel = it }, label = "نام مدل (مثلاً openai)")
-                        Spacer(Modifier.height(8.dp))
                         PrimaryButton(
-                            text = "ذخیرهٔ پیکربندی",
-                            emoji = "💾",
-                            onClick = {
-                                // نسخهٔ ۱.۱۰.۵: پاک‌سازی نویسه‌های مخفی جهت‌دار که از تایپ/چسباندن فارسی وارد می‌شوند
-                                val clean = { s: String -> s.replace(Regex("[\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\u00AD]"), "").trim() }
-                                var base = clean(aiBase)
-                                var mdl = clean(aiModel)
-                                if (mdl.startsWith("glm", true) || mdl.startsWith("gemini", true)) mdl = mdl.lowercase()
-                                // اگر فقط نام مدل نوشته شود، آدرس سرویس خودکار پر می‌شود
-                                if (base.isBlank() && mdl.isNotBlank()) {
-                                    base = when {
-                                        mdl.startsWith("glm") -> "https://api.z.ai/api/paas/v4"
-                                        mdl.startsWith("gemini") -> "https://generativelanguage.googleapis.com/v1beta/openai"
-                                        else -> ""
-                                    }
-                                }
-                                aiBase = base
-                                aiModel = mdl
-                                if (base.isNotBlank() && !base.startsWith("https://")) {
-                                    toast = "آدرس سرویس باید با https:// شروع شود — پیش‌تنظیم Gemini یا GLM را دوباره لمس کنید"
-                                } else scope.launch {
-                                    try {
-                                        if (aiKey.isNotBlank()) container.prefs.setApiKey(aiKey)
-                                        container.prefs.saveSettings(settings.copy(ai = AiConfig(baseUrl = base, model = mdl)))
-                                        // تأیید واقعی: چیزی که واقعاً ذخیره شد، نه فرض
-                                        val keyNow = container.prefs.apiKey().isNotBlank()
-                                        val savedModel = container.prefs.settingsFlow.first().ai.model
-                                        aiKey = ""
-                                        toast = when {
-                                            base.isBlank() && mdl.isBlank() -> "پیکربندی پاک شد — بازگشت به سرویس پیش‌فرض (فقط متن)"
-                                            !keyNow -> "⛔ کلید API ثبت نشد (مدل ذخیره‌شده: ${savedModel.ifBlank { "خالی" }}) — کلید را دوباره بچسبانید و ذخیره کنید"
-                                            else -> "✅ ذخیره شد — مدل: ${savedModel.ifBlank { "خالی" }} — حالا «تست اتصال سرویس» را بزنید"
-                                        }
-                                    } catch (e: Exception) {
-                                        aiKey = ""
-                                        toast = "⛔ خطا در ذخیرهٔ پیکربندی: ${e.message ?: e.javaClass.simpleName}"
-                                    }
-                                }
-                            }
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        PrimaryButton(
-                            text = "تست اتصال سرویس",
+                            text = "تست اتصال GLM-4.7-Flash",
                             emoji = "🔌",
                             onClick = { scope.launch { toast = container.ai.pingService() } }
                         )
+                        var showAdvancedAi by remember { mutableStateOf(false) }
+                        TextButton(
+                            onClick = { showAdvancedAi = !showAdvancedAi },
+                            modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()
+                        ) {
+                            Text(
+                                if (showAdvancedAi) "بستن تنظیمات پیشرفته کلید و سرور ▲" else "تنظیم کلید شخصی یا سرور سفارشی (اختیاری) ▼",
+                                color = Teal,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        if (showAdvancedAi) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "فقط در صورتی پر کنید که بخواهید کلید شخصی Z.ai/Zhipu یا سرور OpenAI-compatible دیگری وارد کنید (برای بازگشت به پیش‌فرض GLM-4.7-Flash، فیلدها را خالی و ذخیره کنید):",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            FaTextField(value = aiBase, onValueChange = { aiBase = it }, label = "آدرس سرویس — فقط https پذیرفته می‌شود")
+                            Spacer(Modifier.height(6.dp))
+                            FaTextField(value = aiKey, onValueChange = { aiKey = it }, label = "کلید API (با Keystore رمزنگاری می‌شود)")
+                            Spacer(Modifier.height(6.dp))
+                            FaTextField(value = aiModel, onValueChange = { aiModel = it }, label = "نام مدل (پیش‌فرض: glm-4.7-flash)")
+                            Spacer(Modifier.height(8.dp))
+                            PrimaryButton(
+                                text = "ذخیرهٔ تنظیمات",
+                                emoji = "💾",
+                                onClick = {
+                                    val clean = { s: String -> s.replace(Regex("[\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\u00AD]"), "").trim() }
+                                    val base = clean(aiBase)
+                                    val mdl = clean(aiModel)
+                                    aiBase = base
+                                    aiModel = mdl
+                                    if (base.isNotBlank() && !base.startsWith("https://")) {
+                                        toast = "آدرس سرویس باید با https:// شروع شود"
+                                    } else scope.launch {
+                                        try {
+                                            if (base.isBlank() && mdl.isBlank() && aiKey.isBlank()) {
+                                                container.prefs.setApiKey("")
+                                                container.prefs.saveSettings(settings.copy(ai = AiConfig()))
+                                                aiKey = ""
+                                                toast = "بازگشت به تنظیمات پیش‌فرض GLM-4.7-Flash ✅"
+                                            } else {
+                                                if (aiKey.isNotBlank()) container.prefs.setApiKey(aiKey)
+                                                container.prefs.saveSettings(
+                                                    settings.copy(
+                                                        ai = AiConfig(
+                                                            baseUrl = base.ifBlank { AiConfig.GLM_BASE_URL },
+                                                            model = mdl.ifBlank { AiConfig.GLM_MODEL }
+                                                        )
+                                                    )
+                                                )
+                                                aiKey = ""
+                                                toast = "✅ تنظیمات ذخیره شد — دکمه تست اتصال را بزنید"
+                                            }
+                                        } catch (e: Exception) {
+                                            aiKey = ""
+                                            toast = "⛔ خطا در ذخیرهٔ پیکربندی: ${e.message ?: e.javaClass.simpleName}"
+                                        }
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -511,20 +487,25 @@ fun SettingsScreen(nav: NavHostController) {
                     Text("دورهٔ گزارش (وعده‌ها، وزن، آب و ورزش):", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(8.dp))
                     // انتخاب دوره — گزارش هفتگی برای پزشک یا ۳۰ روز اخیر (نسخهٔ ۱.۶)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(7 to "هفتگی — ۷ روز اخیر 📅", 30 to "۳۰ روز اخیر 📆").forEach { (days, label) ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(7 to "هفتگی (۷ روز) 📅", 30 to "۳۰ روز اخیر 📆").forEach { (days, label) ->
                             val selected = reportDays == days
                             Box(
-                                Modifier
+                                modifier = Modifier
+                                    .weight(1f)
                                     .background(if (selected) Teal else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp))
                                     .clickable { reportDays = days }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     label,
                                     fontSize = 12.sp,
                                     color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -538,9 +519,9 @@ fun SettingsScreen(nav: NavHostController) {
                                     if (f != null) share(context, container.export.shareIntent(f, "application/pdf"))
                                     else toast = "داده‌ای برای گزارش وجود ندارد"
                                 }
-                            }.padding(vertical = 12.dp),
+                            }.padding(horizontal = 6.dp, vertical = 12.dp),
                             contentAlignment = Alignment.Center
-                        ) { Text("PDF 📄", color = Color.White, fontWeight = FontWeight.Bold) }
+                        ) { Text("PDF 📄", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         Box(
                             Modifier.weight(1f).background(Navy, RoundedCornerShape(12.dp)).clickable {
                                 scope.launch {
@@ -548,9 +529,9 @@ fun SettingsScreen(nav: NavHostController) {
                                     if (f != null) share(context, container.export.shareIntent(f, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                                     else toast = "داده‌ای برای گزارش وجود ندارد"
                                 }
-                            }.padding(vertical = 12.dp),
+                            }.padding(horizontal = 6.dp, vertical = 12.dp),
                             contentAlignment = Alignment.Center
-                        ) { Text("Excel 📊", color = Color.White, fontWeight = FontWeight.Bold) }
+                        ) { Text("Excel 📊", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         Box(
                             Modifier.weight(1f).background(Color(0xFF10B981), RoundedCornerShape(12.dp)).clickable {
                                 scope.launch {
@@ -558,31 +539,36 @@ fun SettingsScreen(nav: NavHostController) {
                                     if (f != null) share(context, container.export.shareIntent(f, "text/csv"))
                                     else toast = "داده‌ای برای گزارش وجود ندارد"
                                 }
-                            }.padding(vertical = 12.dp),
+                            }.padding(horizontal = 6.dp, vertical = 12.dp),
                             contentAlignment = Alignment.Center
-                        ) { Text("CSV 📃", color = Color.White, fontWeight = FontWeight.Bold) }
+                        ) { Text("CSV 📃", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                 }
             }
 
             Spacer(Modifier.height(16.dp))
 
-            // پشتیبان‌گیری
-            SectionTitle("پشتیبان‌گیری و بازیابی")
+            // پشتیبان‌گیری ابری گوگل + فایل محلی JSON
+            SectionTitle("پشتیبان‌گیری ابری و بازیابی ☁️")
+            GoogleCloudBackupCard(
+                settings = settings,
+                onToast = { toast = it }
+            )
+            Spacer(Modifier.height(10.dp))
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(14.dp)) {
-                    Text("کل داده‌های شما (وعده‌ها، وزن، آب، ورزش، برنامه، یادآورها) در یک فایل JSON ذخیره یا بازیابی می‌شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("پشتیبان‌گیری محلی (فایل JSON): کل داده‌های شما روی حافظه گوشی ذخیره یا بازیابی می‌شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.weight(1f).background(Teal, RoundedCornerShape(12.dp)).clickable {
                             backupLauncher.launch("taghzie_backup.json")
-                        }.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                            Text("پشتیبان‌گیری 💾", color = Color.White, fontWeight = FontWeight.Bold)
+                        }.padding(horizontal = 8.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+                            Text("پشتیبان فایل 💾", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Box(Modifier.weight(1f).background(Navy, RoundedCornerShape(12.dp)).clickable {
                             restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                        }.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                            Text("بازیابی ♻️", color = Color.White, fontWeight = FontWeight.Bold)
+                        }.padding(horizontal = 8.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+                            Text("بازیابی فایل ♻️", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -613,8 +599,8 @@ fun SettingsScreen(nav: NavHostController) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.weight(1f).background(Teal, RoundedCornerShape(12.dp)).clickable {
                             hcPermissionLauncher.launch(hcPermissions)
-                        }.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                            Text("دریافت مجوزها 🔑", color = Color.White, fontWeight = FontWeight.Bold)
+                        }.padding(horizontal = 8.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+                            Text("دریافت مجوزها 🔑", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Box(Modifier.weight(1f).background(Green, RoundedCornerShape(12.dp)).clickable {
                             // همگام‌سازی به مجوزهای Health Connect نیاز دارد — از دکمه «دریافت مجوزها» گرفته می‌شود
@@ -622,8 +608,8 @@ fun SettingsScreen(nav: NavHostController) {
                                 val res = container.healthConnect.syncDay(DayUtil.today())
                                 toast = res.message
                             }
-                        }.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                            Text("همگام‌سازی امروز 🔄", color = Color.White, fontWeight = FontWeight.Bold)
+                        }.padding(horizontal = 8.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+                            Text("همگام‌سازی امروز 🔄", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -641,23 +627,59 @@ fun SettingsScreen(nav: NavHostController) {
                     TextButton(onClick = {
                         if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }) {
-                        Text("🔔 درخواست مجوز نوتیفیکیشن", color = Navy)
+                        Text("🔔 درخواست مجوز نوتیفیکیشن", color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
 
             Spacer(Modifier.height(16.dp))
 
+            // پشتیبانی و ارتباط مستقیم با جیمیل
+            SectionTitle("پشتیبانی و ارتباط با ما 💬")
+            SupportContactCard(
+                userName = profile?.name.orEmpty(),
+                onToast = { toast = it }
+            )
+
+            Spacer(Modifier.height(16.dp))
+
             // درباره
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Column(Modifier.padding(14.dp)) {
-                    Text("درباره «تغذیه هوشمند»", fontWeight = FontWeight.Bold, color = Navy)
+                    Text("درباره «تغذیه هوشمند»", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(6.dp))
-                    Text("نسخه ${Fa.num("1.10.5")} — کاملاً فارسی. چت هوشمند برگشت، با رضایت صریح شما: در حالت ابری وضعیت روزتان برای پاسخ شخصی فرستاده می‌شود و هر وقت اینترنت نبود، بدون ارسال داده از پایگاه دانش داخلی پاسخ می‌گیرید؛ حالت «فقط آفلاین» هم دارید که هیچ داده‌ای خارج نمی‌کند. کلید API با Keystore رمزنگاری می‌شود و آدرس سرویس فقط https است. سوال‌های آمادهٔ آفلاین (کالری، ماکرو، آب، وزن، قدم) که بدون اینترنت و بدون ارسال داده پاسخ می‌گیرند. تخمین دقیق عکس غذا با مدل بینایی ابری (نام غذا + گرم). قابلیت‌های قبلی: سنجش حجم غذا با عکس (تخمین گرم آفلاین)، رمز با هش امن و قفل خودکار، یادآور هوشمند وعده، ویجت حلقه‌ای آب و کالری، گزارش PDF و Excel پزشکی، موتور گفتار آفلاین فارسی.", )
+                    Text("نسخه ${Fa.num(ir.taghziehoshmand.app.BuildConfig.VERSION_NAME)} — کاملاً فارسی با هوش مصنوعی متنی GLM-4.7-Flash، تخمین کالری عکس غذا با GLM-4.6V-Flash، چت هوشمند، ثبت صوتی و بارکد غذا، موتور گفتار و پایگاه دانش آفلاین، یادآور هوشمند وعده و آب، گزارش PDF و Excel پزشکی.", style = MaterialTheme.typography.bodySmall)
                 }
             }
 
-            Spacer(Modifier.height(120.dp))
+            Spacer(Modifier.navigationBarsPadding().height(24.dp))
+        }
+        }
+        AnimatedVisibility(
+            visible = toast != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 16.dp)
+        ) {
+            toast?.let { msg ->
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.inverseSurface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+                    modifier = Modifier.clickable { toast = null }
+                ) {
+                    Text(
+                        msg,
+                        color = MaterialTheme.colorScheme.inverseOnSurface,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                    )
+                }
+            }
         }
     }
 }

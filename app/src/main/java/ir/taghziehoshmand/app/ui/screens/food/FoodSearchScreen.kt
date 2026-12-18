@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -48,32 +50,41 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.material3.Surface
 import ir.taghziehoshmand.app.TaghzieApp
 import ir.taghziehoshmand.app.ai.SnackSuggester
+import ir.taghziehoshmand.app.billing.AiAccessStatus
 import ir.taghziehoshmand.app.core.DayUtil
 import ir.taghziehoshmand.app.core.Fa
+import ir.taghziehoshmand.app.core.IranianFoodQuickHelper
 import ir.taghziehoshmand.app.data.model.Food
 import ir.taghziehoshmand.app.data.model.MealEntry
 import ir.taghziehoshmand.app.data.model.MealType
 import ir.taghziehoshmand.app.data.repo.FoodCatalog
 import ir.taghziehoshmand.app.ui.components.CurvedHeader
 import ir.taghziehoshmand.app.ui.components.EmptyState
-import ir.taghziehoshmand.app.core.PortionEstimator
 import ir.taghziehoshmand.app.ui.components.FaTextField
 import ir.taghziehoshmand.app.ui.components.PrimaryButton
+import ir.taghziehoshmand.app.ui.components.TrialExpiredPaywallGate
+import ir.taghziehoshmand.app.ui.theme.EmeraldBright
 import ir.taghziehoshmand.app.ui.theme.Navy
 import ir.taghziehoshmand.app.ui.theme.Teal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -85,7 +96,17 @@ fun FoodSearchScreen(nav: NavHostController, mealType: Int, estAreaTenths: Int =
     val container = TaghzieApp.container(LocalContext.current)
     val scope = rememberCoroutineScope()
     val today = DayUtil.today()
-    // نسخهٔ ۱.۹: مساحت تخمینی غذا از عکس (دهم سانتی‌متر مربع) — برای پیش‌فرض گرم
+
+    val accessStatus by container.billing.accessStatusFlow(today).collectAsState(initial = AiAccessStatus())
+    if (!accessStatus.canLogFoodAndWater) {
+        TrialExpiredPaywallGate(
+            headerTitle = MealType.names.getOrElse(mealType) { "جستجو" } + " — افزودن غذا",
+            featureName = "جستجو و ثبت غذا",
+            showBack = true,
+            onBack = { nav.popBackStack() }
+        )
+        return
+    }
     val estAreaCm2 = estAreaTenths / 10.0
 
     var query by remember(prefillQuery) { mutableStateOf(prefillQuery) }
@@ -96,8 +117,10 @@ fun FoodSearchScreen(nav: NavHostController, mealType: Int, estAreaTenths: Int =
     var showSheet by remember { mutableStateOf(false) }
     var showCustomDialog by remember { mutableStateOf(false) }
     var alternatives by remember { mutableStateOf<List<Food>>(emptyList()) }
+    var toast by remember { mutableStateOf<String?>(null) }
 
-    val quickFoods by container.foodDao.frequent(10).collectAsState(initial = emptyList())
+    val dayKcal by container.mealDao.kcalSum(today).collectAsState(initial = 0.0)
+    val profile by container.prefs.profileFlow.collectAsState(initial = null)
 
     // کل پایگاه داده در حافظه — با تغییر نسخه (غذای شخصی جدید / قلب علاقه‌مندی) دوباره بارگیری می‌شود
     var pool by remember { mutableStateOf<List<Food>?>(null) }
@@ -106,38 +129,56 @@ fun FoodSearchScreen(nav: NavHostController, mealType: Int, estAreaTenths: Int =
         categories = container.foodDao.categories()
         pool = container.foodDao.pool()
     }
-    // debounce تایپ: جستجو ۲۵۰ms بعد از آخرین کلید و خارج از رشته اصلی انجام می‌شود (تایپ روان)
-    // رتبه‌بندی شخصی‌سازی‌شده (نسخه ۱.۵): علاقه‌مندی‌ها → پرکاربردترین‌های خود کاربر → رواج عمومی
     LaunchedEffect(query, category, poolVersion) {
-        delay(250)
-        val q = query.trim().replace("\u200C", " ")
-        val p = pool
+        delay(120)
+        val p = pool ?: return@LaunchedEffect
         results = withContext(Dispatchers.Default) {
-            val personalRank = compareByDescending<Food> { it.favorite }
-                .thenByDescending { it.useCount }
-                .thenByDescending { it.commonWeight }
-                .thenBy { it.name }
-            when {
-                q.isNotEmpty() -> {
-                    val list = if (p != null) {
-                        p.filter { it.name.replace("\u200C", " ").contains(q, ignoreCase = true) }
-                    } else {
-                        container.foodDao.search(q).first()
-                    }
-                    val filtered = if (category != null) list.filter { it.category == category } else list
-                    filtered.sortedWith(personalRank).take(60)
-                }
-                category != null -> (p ?: emptyList()).filter { it.category == category }
-                    .sortedWith(personalRank).take(60)
-                else -> (p ?: emptyList()).sortedWith(personalRank).take(40)
-            }
+            IranianFoodQuickHelper.searchFoods(
+                pool = p,
+                query = query,
+                category = category,
+                limit = 60
+            )
         }
+    }
+
+    LaunchedEffect(toast) {
+        if (toast != null) {
+            delay(2600)
+            toast = null
+        }
+    }
+
+    fun quickInsertMeal(f: Food, grams: Double) {
+        scope.launch {
+            val snap = IranianFoodQuickHelper.calcNutrition(f, grams)
+            container.mealDao.insert(
+                MealEntry(
+                    dayId = today,
+                    mealType = mealType.coerceAtLeast(0),
+                    foodId = f.id,
+                    name = f.name,
+                    grams = snap.grams,
+                    kcal = snap.kcal,
+                    protein = snap.protein,
+                    carb = snap.carb,
+                    fat = snap.fat
+                )
+            )
+            container.foodDao.incrementUse(f.id)
+            poolVersion++
+            toast = "✅ «${f.name}» (${Fa.gram(snap.grams)} گرم • ${Fa.kcal(snap.kcal)} کالری) ثبت شد"
+        }
+    }
+
+    val quickIranianForMeal = remember(pool, mealType) {
+        IranianFoodQuickHelper.commonIranianForMeal(pool ?: emptyList(), mealType.coerceAtLeast(0), limit = 10)
     }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize()) {
             CurvedHeader(
-                title = MealType.names[mealType] + " — افزودن غذا",
+                title = MealType.names.getOrElse(mealType) { "جستجو" } + " — افزودن غذا",
                 showBack = true,
                 onBack = { nav.popBackStack() }
             )
@@ -149,38 +190,76 @@ fun FoodSearchScreen(nav: NavHostController, mealType: Int, estAreaTenths: Int =
             ) {
                 Spacer(Modifier.height(14.dp))
 
-                // جستجو
+                // جستجو با پشتیبانی از مترادف‌های فارسی
                 FaTextField(
                     value = query,
                     onValueChange = { query = it },
-                    label = "جستجوی غذا... (مثل: قورمه‌سبزی، برنج، ماکارونی)",
+                    label = "جستجوی غذای ایرانی... (مثلاً قورمه‌سبزی، سنگک، کباب)",
                     trailing = {
-                        IconButton(onClick = { nav.navigate("scanner?meal=$mealType") }) {
-                            Icon(Icons.Filled.QrCodeScanner, "اسکن بارکد", tint = Teal)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (query.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { query = "" },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(Icons.Filled.Close, "پاک کردن", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            IconButton(
+                                onClick = { nav.navigate("scanner?meal=$mealType") },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Filled.QrCodeScanner, "اسکن بارکد", tint = Teal)
+                            }
                         }
                     }
                 )
 
                 Spacer(Modifier.height(10.dp))
 
-                // دسته‌بندی‌ها
+                // دسته‌بندی‌ها + فیلتر اقلام رایج ایرانی
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
                         Box(
                             Modifier
-                                .background(if (category == null) Teal else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp))
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(if (category == null) Teal else MaterialTheme.colorScheme.surfaceVariant)
                                 .clickable { category = null }
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text("همه", color = if (category == null) Color.White else MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                        }
+                    }
+                    item {
+                        val isIr = category == IranianFoodQuickHelper.FILTER_IRANIAN_COMMON
+                        Box(
+                            Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(if (isIr) Teal else MaterialTheme.colorScheme.primaryContainer)
+                                .clickable { category = if (isIr) null else IranianFoodQuickHelper.FILTER_IRANIAN_COMMON }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "🇮🇷 رایج ایرانی",
+                                color = if (isIr) Color.White else MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
                         }
                     }
                     items(categories) { c ->
                         Box(
                             Modifier
-                                .background(if (category == c) Teal else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp))
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(if (category == c) Teal else MaterialTheme.colorScheme.surfaceVariant)
                                 .clickable { category = c }
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 (FoodCatalog.categoryIcons[c]?.plus(" ") ?: "") + c,
@@ -191,18 +270,78 @@ fun FoodSearchScreen(nav: NavHostController, mealType: Int, estAreaTenths: Int =
                     }
                 }
 
+                AnimatedVisibility(visible = toast != null, enter = fadeIn(), exit = fadeOut()) {
+                    toast?.let { msg ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = EmeraldBright.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, EmeraldBright.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                                .clickable { toast = null }
+                        ) {
+                            Text(
+                                msg,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (query.isBlank() && category == null && quickIranianForMeal.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "⚡ ثبت سریع اقلام رایج ایرانی (${MealType.names.getOrElse(mealType) { "امروز" }}):",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Teal,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(quickIranianForMeal, key = { "q_${it.id}" }) { qf ->
+                            val sk = IranianFoodQuickHelper.servingKcal(qf)
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = Teal.copy(alpha = 0.1f),
+                                border = BorderStroke(1.dp, Teal.copy(alpha = 0.25f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { quickInsertMeal(qf, qf.servingGrams.toDouble()) }
+                            ) {
+                                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                    Text(qf.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(
+                                        "${Fa.kcal(sk)} کالری • + ثبت",
+                                        fontSize = 10.5.sp,
+                                        color = Teal,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Spacer(Modifier.height(8.dp))
 
                 // غذاهای شخصی و افزودن
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        if (query.isBlank()) "غذاهای پرمصرف و پیشنهادی" else "نتایج جستجو",
+                        if (query.isBlank()) "غذاهای پرمصرف و ایرانی" else "نتایج جستجو (${Fa.num(results.size)})",
                         style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
                     TextButton(onClick = { showCustomDialog = true }) {
-                        Text("➕ غذای شخصی", color = Teal, fontWeight = FontWeight.Bold)
+                        Text("➕ غذای شخصی", color = Teal, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
 
@@ -214,11 +353,12 @@ fun FoodSearchScreen(nav: NavHostController, mealType: Int, estAreaTenths: Int =
                             FoodRowCard(
                                 food = f,
                                 selected = selected?.id == f.id,
-                                onSelect = { selected = f; showSheet = false },
+                                onSelect = { selected = if (selected?.id == f.id) null else f; showSheet = false },
+                                onQuickLogPortion = { grams -> quickInsertMeal(f, grams) },
                                 onAdd = { selected = f; showSheet = true }
                             )
                         }
-                        item { Spacer(Modifier.height(110.dp)) }
+                        item { Spacer(Modifier.navigationBarsPadding().height(88.dp)) }
                     }
                 }
             }
@@ -228,13 +368,14 @@ fun FoodSearchScreen(nav: NavHostController, mealType: Int, estAreaTenths: Int =
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 90.dp)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
             if (mealType >= 0) {
                 PrimaryButton(
                     text = "ثبت مستقیم ${MealType.names[mealType]}",
                     emoji = "✅",
+                    modifier = Modifier.testTag("food_search_direct_save_button"),
                     onClick = {
                         scope.launch {
                             selected?.let { f ->
@@ -259,35 +400,25 @@ fun FoodSearchScreen(nav: NavHostController, mealType: Int, estAreaTenths: Int =
         }
     }
 
-    // برگه افزودن با تنظیم مقدار — فقط با دکمه ＋ هر کارت باز می‌شود
+    // برگه افزودن با تنظیم مقدار و محاسبه خودکار کالری
     if (showSheet && selected != null) {
-        AddFoodSheet(
+        val dailyTarget = profile?.targets()?.targetKcal ?: 2000.0
+        QuickPortionCalorieSheet(
             food = selected!!,
-            mealType = mealType,
+            mealType = mealType.coerceAtLeast(0),
+            remainingTodayKcal = dailyTarget - dayKcal,
             estAreaCm2 = estAreaCm2,
             estGramsOverride = estGramsOverride,
             onDismiss = { selected = null; showSheet = false; alternatives = emptyList() },
             onAdd = { f, grams ->
-                scope.launch {
-                    val factor = grams / 100.0
-                    container.mealDao.insert(
-                        MealEntry(
-                            dayId = today, mealType = mealType, foodId = f.id,
-                            name = f.name, grams = grams,
-                            kcal = f.kcal100 * factor, protein = f.protein100 * factor,
-                            carb = f.carb100 * factor, fat = f.fat100 * factor
-                        )
-                    )
-                    container.foodDao.incrementUse(f.id)
-                    selected = null
-                    showSheet = false
-                    alternatives = emptyList()
-                }
+                quickInsertMeal(f, grams)
+                selected = null
+                showSheet = false
+                alternatives = emptyList()
             },
             onToggleFavorite = { f ->
                 scope.launch {
                     container.foodDao.setFavorite(f.id, !f.favorite)
-                    // قلب بلافاصله در برگه و لیست آپدیت شود + پایگاه در حافظه تازه شود
                     selected = f.copy(favorite = !f.favorite)
                     poolVersion++
                 }
@@ -312,7 +443,7 @@ fun FoodSearchScreen(nav: NavHostController, mealType: Int, estAreaTenths: Int =
             onSave = { f ->
                 scope.launch {
                     container.foodDao.insert(f.copy(isCustom = true))
-                    poolVersion++   // غذای شخصی جدید بلافاصله در لیست ظاهر شود
+                    poolVersion++
                     showCustomDialog = false
                 }
             }
@@ -320,9 +451,17 @@ fun FoodSearchScreen(nav: NavHostController, mealType: Int, estAreaTenths: Int =
     }
 }
 
-/** کارت ردیف غذا — کلیک روی کارت: انتخاب برای «ثبت مستقیم»؛ دکمه ＋: باز کردن برگه مقدار */
+/** کارت ردیف غذا — نمایش کالری سهم استاندارد + انتخاب سهم‌های سریع + دکمه ＋ برای محاسبه دقیق */
 @Composable
-fun FoodRowCard(food: Food, selected: Boolean = false, onSelect: () -> Unit = {}, onAdd: () -> Unit) {
+fun FoodRowCard(
+    food: Food,
+    selected: Boolean = false,
+    onSelect: () -> Unit = {},
+    onQuickLogPortion: (Double) -> Unit = {},
+    onAdd: () -> Unit
+) {
+    val srvGrams = food.servingGrams.coerceAtLeast(10).toDouble()
+    val srvKcal = IranianFoodQuickHelper.servingKcal(food)
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
@@ -332,223 +471,88 @@ fun FoodRowCard(food: Food, selected: Boolean = false, onSelect: () -> Unit = {}
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = Modifier.fillMaxWidth().clickable { onSelect() }
     ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(48.dp)
-                    .background(Teal.copy(alpha = 0.12f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(FoodCatalog.categoryIcons[food.category] ?: "🍽", fontSize = 22.sp)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        food.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (food.isCustom) {
-                        Text(" شخصی", fontSize = 10.sp, color = Navy, modifier = Modifier.padding(start = 4.dp))
-                    }
-                    if (food.barcode != null) {
-                        Text(" 📷", fontSize = 11.sp)
-                    }
-                }
-                Text(
-                    "${Fa.kcal(food.kcal100)} کالری در ۱۰۰ گرم",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Teal
-                )
-                Text(
-                    "${food.servingLabel} • پ ${Fa.d(food.protein100)} ک ${Fa.d(food.carb100)} چ ${Fa.d(food.fat100)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .background(Teal, CircleShape)
-                    .clickable { onAdd() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Filled.Add, "افزودن", tint = Color.White)
-            }
-        }
-    }
-}
-
-/** برگه تنظیم مقدار و افزودن غذا */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AddFoodSheet(
-    food: Food,
-    mealType: Int,
-    estAreaCm2: Double = 0.0,
-    estGramsOverride: Int = 0,
-    onDismiss: () -> Unit,
-    onAdd: (Food, Double) -> Unit,
-    onToggleFavorite: (Food) -> Unit,
-    onAlternatives: (Food) -> Unit,
-    alternatives: List<Food>,
-    onPickAlternative: (Food) -> Unit
-) {
-    // نسخهٔ ۱.۹: اگر مساحت از عکس آمده، گرم اولیه از تخمین حجم می‌آید
-    // نسخهٔ ۱.۱۰.۲: گرم ابری از عکس اولویت دارد؛ وگرنه گرم محلی از مساحت بشقاب
-    val photoGrams = when {
-        estGramsOverride > 0 -> estGramsOverride.toDouble()
-        estAreaCm2 > 0.0 -> PortionEstimator.gramsFor(estAreaCm2, food.category).toDouble()
-        else -> 0.0
-    }
-    var grams by remember(food.id) {
-        mutableStateOf((if (photoGrams > 0.0) photoGrams else food.servingGrams.toDouble()).toString())
-    }
-    val g = grams.toDoubleOrNull() ?: 0.0
-    val factor = g / 100.0
-
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            Modifier.padding(horizontal = 20.dp).verticalScroll(rememberScrollState())
-        ) {
+        Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    food.name,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = { onToggleFavorite(food) }) {
-                    Icon(
-                        if (food.favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        "علاقه‌مندی",
-                        tint = if (food.favorite) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurfaceVariant
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .background(Teal.copy(alpha = 0.12f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(FoodCatalog.categoryIcons[food.category] ?: "🍽", fontSize = 22.sp)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            food.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (food.isCustom) {
+                            Text(" شخصی", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp))
+                        }
+                        if (food.barcode != null) {
+                            Text(" 📷", fontSize = 11.sp)
+                        }
+                    }
+                    Text(
+                        "${Fa.kcal(srvKcal)} کالری (${food.servingLabel})",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Teal
+                    )
+                    Text(
+                        "${Fa.kcal(food.kcal100)} در ۱۰۰g • پ ${Fa.d(food.protein100)} ک ${Fa.d(food.carb100)} چ ${Fa.d(food.fat100)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            }
-            Text(
-                "${MealType.names[mealType]} • ${Fa.kcal(food.kcal100)} کالری در ۱۰۰ گرم",
-                style = MaterialTheme.typography.bodySmall,
-                color = Teal
-            )
-            Spacer(Modifier.height(12.dp))
-
-            FaTextField(
-                value = grams,
-                onValueChange = { grams = it.filter { c -> c.isDigit() || c == '.' }.take(6) },
-                label = "مقدار (گرم) — سهم پیشنهادی: ${food.servingLabel}",
-                keyboardType = KeyboardType.Number
-            )
-
-            if (photoGrams > 0.0) {
-                Text(
-                    "📷 تخمین از عکس شما: حدود ${Fa.num(photoGrams.toInt())} گرم (دقت ±۳۰٪ — اگر لازم شد اصلاح کنید)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Teal
-                )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .background(Teal)
+                        .clickable { onAdd() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Add, "تنظیم مقدار و افزودن", tint = Color.White)
+                }
             }
 
-            Spacer(Modifier.height(12.dp))
-
-            // اندازه بشقاب (نسخه ۱.۵.۱) — تخمین سریع مقدار بر اساس بشقاب و واحدهای مرجع
-            Text(
-                "🍽️ اندازه بشقاب — بر اساس سهم استاندارد (${Fa.num(food.servingGrams)} گرم):",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(Modifier.height(8.dp))
-            val platePresets = listOf(
-                "۱/۴ بشقاب" to food.servingGrams * 0.25,
-                "نصف بشقاب" to food.servingGrams * 0.5,
-                "۳/۴ بشقاب" to food.servingGrams * 0.75,
-                "بشقاب پر" to food.servingGrams * 1.0
-            )
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                platePresets.forEach { (label, value) ->
-                    Box(
-                        Modifier
-                            .background(Teal.copy(alpha = 0.1f), RoundedCornerShape(10.dp))
-                            .clickable { grams = value.toInt().toString() }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        Text("$label (${Fa.gram(value)} گرم)", fontSize = 12.sp, color = Navy)
+            if (selected) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "۰.۵× (${Fa.kcal(srvKcal * 0.5)})" to srvGrams * 0.5,
+                        "۱× (${Fa.kcal(srvKcal)})" to srvGrams,
+                        "۱.۵× (${Fa.kcal(srvKcal * 1.5)})" to srvGrams * 1.5
+                    ).forEach { (label, g) ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Teal.copy(alpha = 0.14f),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onQuickLogPortion(g) }
+                        ) {
+                            Text(
+                                "ثبت $label",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Teal,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            )
+                        }
                     }
                 }
             }
-            Spacer(Modifier.height(6.dp))
-            val unitPresets = listOf(
-                "قاشق غذاخوری" to 15,
-                "قاشق مرباخوری" to 5,
-                "کف دست" to 100,
-                "لیوان" to 200
-            )
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                unitPresets.forEach { (label, value) ->
-                    Box(
-                        Modifier
-                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
-                            .clickable { grams = value.toString() }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        Text("$label (${Fa.num(value)} گرم)", fontSize = 12.sp)
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), shape = RoundedCornerShape(14.dp)) {
-                Row(Modifier.padding(12.dp)) {
-                    Text("کالری این سهم:", style = MaterialTheme.typography.titleSmall)
-                    Spacer(Modifier.weight(1f))
-                    Text("${Fa.kcal(food.kcal100 * factor)} کیلوکالری", style = MaterialTheme.typography.titleMedium, color = Teal)
-                }
-                Row(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
-                    Text("پروتئین ${Fa.d(food.protein100 * factor)} • کربوهیدرات ${Fa.d(food.carb100 * factor)} • چربی ${Fa.d(food.fat100 * factor)} گرم", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-            TextButton(onClick = { onAlternatives(food) }) {
-                Text("🍏 پیشنهاد جایگزین کم‌کالری‌تر", color = Navy, fontWeight = FontWeight.Bold)
-            }
-
-            if (alternatives.isNotEmpty()) {
-                Text("جایگزین‌های کم‌کالری‌تر:", style = MaterialTheme.typography.titleSmall)
-                alternatives.forEach { alt ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { onPickAlternative(alt) }
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("•", color = Teal)
-                        Spacer(Modifier.width(6.dp))
-                        Text(alt.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        Text("${Fa.kcal(alt.kcal100)} کالری/۱۰۰گرم", color = Teal, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            } else {
-                Text(
-                    "برای دیدن جایگزین‌ها، دکمه بالا را بزنید.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(Modifier.height(14.dp))
-            PrimaryButton(text = "افزودن به ${MealType.names[mealType]}", emoji = "✅", enabled = g > 0, onClick = { onAdd(food, g) })
-            Spacer(Modifier.height(28.dp))
         }
     }
 }

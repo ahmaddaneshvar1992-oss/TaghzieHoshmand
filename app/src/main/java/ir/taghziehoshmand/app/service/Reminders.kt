@@ -39,12 +39,12 @@ class ReminderScheduler(private val context: Context, private val dao: ReminderD
     }
 
     suspend fun schedule(reminder: Reminder) {
-        dao.insert(reminder)
-        scheduleNext(reminder)
+        val insertedId = dao.insert(reminder)
+        scheduleNext(reminder.copy(id = insertedId))
     }
 
     fun cancel(reminderId: Long) {
-        val pi = pendingIntent(reminderId.toInt())
+        val pi = pendingIntent(reminderId)
         alarm.cancel(pi)
     }
 
@@ -80,15 +80,20 @@ class ReminderScheduler(private val context: Context, private val dao: ReminderD
 
     private fun scheduleNext(reminder: Reminder) {
         val trigger = nextTrigger(reminder)
-        val pi = pendingIntent(reminder.id.toInt())
+        val pi = pendingIntent(reminder.id)
         val canExact = if (Build.VERSION.SDK_INT >= 31) alarm.canScheduleExactAlarms() else true
         if (canExact) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi)
         else alarm.set(AlarmManager.RTC_WAKEUP, trigger, pi)
     }
 
-    private fun pendingIntent(code: Int): PendingIntent {
-        val intent = Intent(context, ReminderReceiver::class.java).putExtra("reminder_id", code)
-        return PendingIntent.getBroadcast(context, code, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    private fun pendingIntent(reminderId: Long): PendingIntent {
+        val intent = Intent(context, ReminderReceiver::class.java).putExtra("reminder_id", reminderId)
+        return PendingIntent.getBroadcast(
+            context,
+            reminderId.toInt(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     companion object {
@@ -119,7 +124,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 val reminderId = intent.getLongExtra("reminder_id", -1L)
                 val byId = if (reminderId >= 0) container.reminderDao.byId(reminderId) else null
                 if (byId != null && byId.enabled) {
-                    notify(context, byId.type, byId.title)
+                    notify(context, byId)
                 } else if (byId == null) {
                     // فال‌بک دفاعی برای آلارم‌های بدون شناسه: پنجره ۲ دقیقه‌ای
                     val now = LocalDateTime.now()
@@ -129,7 +134,7 @@ class ReminderReceiver : BroadcastReceiver() {
                         val t = LocalTime.of(it.hour, it.minute)
                         !t.isBefore(windowStart) && !t.isAfter(nowTime)
                     }
-                    matched.forEach { notify(context, it.type, it.title) }
+                    matched.forEach { notify(context, it) }
                 }
                 // زمان‌بندی مجدد برای اجرای بعدی
                 container.reminders.rescheduleAll()
@@ -139,22 +144,52 @@ class ReminderReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun notify(context: Context, type: Int, title: String) {
-        val body = when (type) {
-            0 -> "وقت صبحانه است؛ یک وعده متعادل با پروتئین بخورید 🍳"
-            1 -> "یک لیوان آب بنوشید و در اپ ثبت کنید 💧"
-            2 -> "شام را سبک و زودتر بخورید 🌙"
-            3 -> "میان‌وعده سالم: میوه، آجیل یا ماست 🥗"
-            else -> "یادآوری تغذیه هوشمند"
+    private suspend fun notify(context: Context, r: Reminder) {
+        val container = TaghzieApp.container(context)
+        val settings = runCatching { container.prefs.settingsFlow.first() }.getOrNull()
+        val ramadanMode = settings?.ramadanMode ?: false
+        val mealSlot = MealMotivationMessages.resolveMealSlot(
+            type = r.type,
+            title = r.title,
+            hour = r.hour,
+            ramadanMode = ramadanMode
+        )
+
+        if (mealSlot != null) {
+            val content = MealMotivationMessages.buildForContext(
+                context = context,
+                slot = mealSlot,
+                customTitle = r.title,
+                variantSeed = LocalDate.now().dayOfYear + r.id.toInt()
+            )
+            val notifId = (System.currentTimeMillis() and 0x7fffffff).toInt()
+            MealMotivationMessages.showMealNotification(
+                context = context,
+                content = content,
+                notifId = notifId
+            )
+            return
         }
-        val isWater = type == 1 || title.contains("آب")
+
+        val isWater = r.type == 1 || r.title.contains("آب")
+        val isWeight = r.type == 2 || r.title.contains("وزن") || r.title.contains("سنجش")
+        val body = when {
+            isWater -> "یک لیوان آب بنوشید و در اپ ثبت کنید 💧"
+            isWeight -> "زمان سنجش وزن است؛ با آرامش خودتان را وزن و ثبت کنید تا پیشرفت واقعی‌تان مشخص بماند ⚖️"
+            else -> "یادآوری تغذیه هوشمند؛ مراقب تعادل و سلامت امروزت باش ✨"
+        }
         val notifId = (System.currentTimeMillis() and 0x7fffffff).toInt()
-        // ضربه روی نوتیفیکیشن → باز شدن اپ؛ یادآور آب مستقیم صفحه آب را باز می‌کند
+        val navTarget = when {
+            isWater -> "water"
+            isWeight -> "progress"
+            else -> ""
+        }
+        // ضربه روی نوتیفیکیشن → باز شدن اپ و انتقال مستقیم به بخش مربوطه
         val contentIntent = PendingIntent.getActivity(
             context,
             notifId,
             Intent(context, MainActivity::class.java).apply {
-                putExtra("nav_target", if (isWater) "water" else "")
+                putExtra("nav_target", navTarget)
                 putExtra("nav_seq", System.currentTimeMillis())
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             },
@@ -162,7 +197,7 @@ class ReminderReceiver : BroadcastReceiver() {
         )
         val builder = NotificationCompat.Builder(context, TaghzieApp.CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_logo)
-            .setContentTitle(title.ifBlank { "تغذیه هوشمند" })
+            .setContentTitle(r.title.ifBlank { "تغذیه هوشمند" })
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(contentIntent)
@@ -200,13 +235,35 @@ class WaterQuickAddReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val today = DayUtil.today()
+                val access = container.billing.currentAccessStatus(today)
+                val nm = context.getSystemService<NotificationManager>()
+                if (notifId != -1) nm?.cancel(notifId)
+                if (!access.canLogFoodAndWater) {
+                    val openPi = PendingIntent.getActivity(
+                        context, 999002,
+                        Intent(context, MainActivity::class.java).apply {
+                            putExtra("nav_target", "water")
+                            putExtra("nav_seq", System.currentTimeMillis())
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        },
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    val locked = NotificationCompat.Builder(context, TaghzieApp.CHANNEL_REMINDERS)
+                        .setSmallIcon(R.drawable.ic_logo)
+                        .setContentTitle("دوره تست ۲ روزه به پایان رسید 🔒")
+                        .setContentText("برای ادامه ثبت آب و غذا ابتدا اشتراک نسخه پلاس را تهیه کنید.")
+                        .setContentIntent(openPi)
+                        .setTimeoutAfter(8000)
+                        .setAutoCancel(true)
+                        .build()
+                    nm?.notify(OK_NOTIF_ID, locked)
+                    return@launch
+                }
                 container.waterDao.insert(WaterLog(dayId = today, ml = 250))
                 // ویجت صفحه اصلی هم فوری به‌روزرسانی شود
                 runCatching { HomeWidgetProvider.updateAll(context) }
                 val total = container.waterDao.totalMl(today).first()
                 val goal = container.prefs.profileFlow.first()?.waterGoalMl ?: 2500
-                val nm = context.getSystemService<NotificationManager>()
-                if (notifId != -1) nm?.cancel(notifId)
                 val ok = NotificationCompat.Builder(context, TaghzieApp.CHANNEL_REMINDERS)
                     .setSmallIcon(R.drawable.ic_logo)
                     .setContentTitle("ثبت شد ✅")
@@ -334,13 +391,18 @@ object SmartMealReminder {
     private const val LOOKBACK_DAYS = 14L
     private const val MIN_OCCURRENCES = 4
 
-    /** وعده‌های اصلی که یادآور دارند: صبحانه، ناهار، شام */
-    val MEALS = listOf(0, 1, 2)
+    /** وعده‌های اصلی که یادآور دارند: صبحانه، ناهار، شام، میان‌وعده */
+    val MEALS = listOf(0, 1, 2, 3)
 
-    private val NAMES = mapOf(0 to "صبحانه", 1 to "ناهار", 2 to "شام")
+    private val NAMES = mapOf(0 to "صبحانه", 1 to "ناهار", 2 to "شام", 3 to "میان‌وعده")
 
     /** ساعت پیش‌فرض (دقیقه از نیمه‌شب) وقتی دادهٔ کافی برای یادگیری نیست */
-    val DEFAULT_MINUTES = mapOf(0 to 8 * 60 + 30, 1 to 13 * 60, 2 to 20 * 60 + 15)
+    val DEFAULT_MINUTES = mapOf(
+        0 to 8 * 60 + 30,
+        1 to 13 * 60,
+        3 to 16 * 60 + 30,
+        2 to 20 * 60 + 15
+    )
 
     private fun pendingIntent(context: Context, mealType: Int): PendingIntent {
         val i = Intent(context, SmartMealReminderReceiver::class.java).putExtra("meal_type", mealType)
@@ -372,7 +434,7 @@ object SmartMealReminder {
         return out
     }
 
-    /** خلاصهٔ فارسی برای نمایش در تنظیمات — مثلا «صبحانه ≈ ۰۸:۲۵، ناهار ≈ ۱۳:۱۰، شام ≈ ۲۰:۰۰» */
+    /** خلاصهٔ فارسی برای نمایش در تنظیمات — مثلا «صبحانه ≈ ۰۸:۲۵، ناهار ≈ ۱۳:۱۰، میان‌وعده ≈ ۱۶:۳۰، شام ≈ ۲۰:۰۰» */
     suspend fun summaryFa(context: Context): String {
         val learned = learn(context)
         return MEALS.mapNotNull { type ->
@@ -411,7 +473,7 @@ object SmartMealReminder {
     }
 }
 
-/** اجرای یادآور هوشمند وعده — اگر همان وعده ثبت نشده باشد نوتیفیکیشن می‌آید و روز بعد زمان‌بندی می‌شود */
+/** اجرای یادآور هوشمند وعده — اگر همان وعده ثبت نشده باشد نوتیفیکیشن انگیزشی می‌آید و روز بعد زمان‌بندی می‌شود */
 class SmartMealReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -421,11 +483,9 @@ class SmartMealReminderReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val hour = LocalTime.now().hour
-                if (type in SmartMealReminder.MEALS && hour in 7..22) {
+                if (type in SmartMealReminder.MEALS && hour in 6..23) {
                     val today = DayUtil.today()
-                    val logged = runCatching {
-                        container.mealDao.between(today, today).any { it.mealType == type }
-                    }.getOrDefault(false)
+                    val logged = container.mealDao.between(today, today).any { it.mealType == type }
                     if (!logged) notifyMeal(context, type)
                 }
                 // زمان‌بندی اجرای بعدی (روز بعد) — با یادگیری تازه از آخرین ثبت‌ها
@@ -436,35 +496,23 @@ class SmartMealReminderReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun notifyMeal(context: Context, type: Int) {
-        val (title, body) = when (type) {
-            0 -> "وقت صبحانه ☀️" to "طبق ساعت‌های معمول شما، الان وقت صبحانه است؛ یک وعدهٔ متعادل با پروتئین ثبت کنید 🍳"
-            1 -> "وقت ناهار 🍽" to "ساعت معمول ناهار شماست؛ وعدهٔ امروز را ثبت کنید تا بودجهٔ کالری دقیق بماند"
-            else -> "وقت شام 🌙" to "طبق عادت شما، الان وقت شام است؛ شام سبک و زودتر به خواب بهتر کمک می‌کند"
+    private suspend fun notifyMeal(context: Context, type: Int) {
+        val slot = when (type) {
+            0 -> MealSlot.BREAKFAST
+            1 -> MealSlot.LUNCH
+            3 -> MealSlot.SNACK
+            else -> MealSlot.DINNER
         }
-        val notifId = 883100 + type
-        val tapPi = PendingIntent.getActivity(
-            context,
-            notifId,
-            Intent(context, MainActivity::class.java).apply {
-                putExtra("nav_target", "food")
-                putExtra("nav_seq", System.currentTimeMillis())
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val content = MealMotivationMessages.buildForContext(
+            context = context,
+            slot = slot,
+            variantSeed = LocalDate.now().dayOfYear + type * 7
         )
-        val notif = NotificationCompat.Builder(context, TaghzieApp.CHANNEL_REMINDERS)
-            .setSmallIcon(R.drawable.ic_logo)
-            .setContentTitle("یادآور هوشمند — $title")
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setContentIntent(tapPi)
-            .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .build()
-        try {
-            context.getSystemService<NotificationManager>()?.notify(notifId, notif)
-        } catch (_: SecurityException) {
-        }
+        MealMotivationMessages.showMealNotification(
+            context = context,
+            content = content,
+            notifId = 883100 + type,
+            titlePrefix = "یادآور هوشمند — "
+        )
     }
 }

@@ -1,7 +1,6 @@
 package ir.taghziehoshmand.app.data.repo
 
 import android.content.Context
-import ir.taghziehoshmand.app.data.db.AppDatabase
 import ir.taghziehoshmand.app.data.db.FoodDao
 import ir.taghziehoshmand.app.data.model.Food
 import kotlinx.serialization.SerialName
@@ -36,20 +35,33 @@ class FoodCatalog(private val context: Context) {
 
     private var exercisesCache: List<ExerciseDto>? = null
 
-    /** پرکردن پایگاه داده در اولین اجرا */
+    /**
+     * پرکردن و به‌روزرسانی افزایشی پایگاه داده غذاها در هر نسخه:
+     * غذاهای جدید افزوده‌شده به foods_fa.json حتی روی نصب‌های قبلی نیز بدون حذف غذاهای شخصی یا علاقه‌مندی‌ها اضافه می‌شوند.
+     */
     suspend fun seedFoods(foodDao: FoodDao) {
-        if (foodDao.count() > 0) return
         val raw = runCatching { context.assets.open("foods_fa.json").bufferedReader().use { it.readText() } }
             .getOrNull() ?: return
         val items = runCatching { json.decodeFromString<List<FoodDto>>(raw) }.getOrNull() ?: return
-        val foods = items.map {
-            Food(
-                name = it.n, category = it.c,
-                kcal100 = it.k, protein100 = it.p, carb100 = it.cb, fat100 = it.f,
-                servingGrams = it.s, servingLabel = it.sn, commonWeight = it.w
-            )
+        val existingNames = foodDao.pool().map { it.name.trim() }.toHashSet()
+        val missing = items
+            .filter { it.n.trim() !in existingNames }
+            .map {
+                Food(
+                    name = it.n,
+                    category = it.c,
+                    kcal100 = it.k,
+                    protein100 = it.p,
+                    carb100 = it.cb,
+                    fat100 = it.f,
+                    servingGrams = it.s,
+                    servingLabel = it.sn,
+                    commonWeight = it.w
+                )
+            }
+        if (missing.isNotEmpty()) {
+            foodDao.insertAll(missing)
         }
-        foodDao.insertAll(foods)
     }
 
     /** لیست فعالیت‌های ورزشی (از assets) */

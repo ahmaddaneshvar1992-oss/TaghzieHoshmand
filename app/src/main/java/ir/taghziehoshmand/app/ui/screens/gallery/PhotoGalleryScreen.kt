@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,8 +18,11 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
@@ -128,7 +132,7 @@ fun PhotoGalleryScreen(nav: NavHostController) {
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("⚖️ مقایسه اولین و آخرین عکس", color = Navy, fontWeight = FontWeight.Bold)
+                    Text("⚖️ مقایسه اولین و آخرین عکس", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(10.dp))
             }
@@ -143,7 +147,8 @@ fun PhotoGalleryScreen(nav: NavHostController) {
                     columns = GridCells.Fixed(3),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxSize()
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 28.dp),
+                    modifier = Modifier.fillMaxSize().navigationBarsPadding()
                 ) {
                     items(photos, key = { it.id }) { p ->
                         Card(shape = RoundedCornerShape(14.dp), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
@@ -172,26 +177,34 @@ fun PhotoGalleryScreen(nav: NavHostController) {
                                         }
                                     }
                                 }
-                                Icon(
-                                    Icons.Filled.Delete,
-                                    "حذف",
-                                    tint = Color.White,
+                                Box(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
                                         .padding(4.dp)
+                                        .size(48.dp)
+                                        .minimumInteractiveComponentSize()
+                                        .clip(CircleShape)
+                                        .background(Color(0x880A2540))
                                         .clickable {
                                             scope.launch {
                                                 container.photoDao.delete(p.id)
                                                 withContext(Dispatchers.IO) { File(p.filePath).delete() }
                                             }
-                                        }
-                                )
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = "حذف عکس",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(120.dp))
         }
     }
 
