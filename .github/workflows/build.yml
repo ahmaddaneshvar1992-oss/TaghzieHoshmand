@@ -36,13 +36,16 @@ jobs:
       - name: Resolve version
         run: echo "VER=$(grep -oP 'versionName = \"\K[^\"]+' app/build.gradle.kts)" >> $GITHUB_ENV
 
-      # جداسازی ABI (نسخهٔ ۱.۷): سه فایل — arm64-v8a (سبک‌تر، گوشی‌های امروزی)، armeabi-v7a و universal
-      - name: Rename APKs (per-ABI + universal)
+      # نام‌گذاری خروجی: بیلد فعلی بدون تفکیک ABI است و خروجی Gradle «app-release.apk» نام دارد
+      # که به «universal» نگاشت می‌شود تا روی صفحهٔ Release همیشه یک فایل با نام استاندارد آپلود شود؛
+      # در صورت فعال‌کردن splits، نام ABI (arm64-v8a / armeabi-v7a) عیناً حفظ می‌شود
+      - name: Rename APKs (universal / per-ABI)
         run: |
           mkdir -p dist
           for f in app/build/outputs/apk/release/*.apk; do
             base=$(basename "$f" .apk)
             abi=${base#app-}; abi=${abi%-release}
+            if [ -z "$abi" ] || [ "$abi" = "release" ]; then abi="universal"; fi
             cp "$f" "dist/TaghzieHoshmand-v${VER}-${abi}.apk"
           done
           ls -la dist
@@ -54,10 +57,9 @@ jobs:
           name: نسخه ${{ env.VER }} — تغذیه هوشمند
           body: |
             **کدام فایل را نصب کنم؟**
-            - گوشی‌های معمولی امروزی (اندروید ۶۴بیتی): فایل **arm64-v8a** — سبک‌ترین
-            - گوشی قدیمی ۳۲بیتی: فایل **armeabi-v7a**
-            - مطمئن نیستید؟ فایل **universal** (سازگار با همهٔ گوشی‌ها، حجم کامل)
+            - انتخاب پیش‌فرض: فایل **universal** — سازگار با همهٔ گوشی‌ها (هم هستهٔ ۶۴بیتی و هم ۳۲بیتی)
+            - اگر فایل **arm64-v8a** در این صفحه موجود بود، برای گوشی‌های امروزی سبک‌تر است
 
-            از نسخهٔ ۱.۹ همهٔ فایل‌ها **Release رسمی با R8** هستند (بدون حالت debuggable، کد کوچک‌شده) و با کلید ثابت taghzie امضا شده‌اند — نصب مستقیم روی نسخهٔ قبلی بدون حذف.
+            همهٔ فایل‌ها **Release رسمی با R8** هستند (بدون حالت debuggable، کد کوچک‌شده) و با کلید ثابت taghzie امضا شده‌اند — نصب مستقیم روی نسخهٔ قبلی بدون حذف. هوش مصنوعی (چت‌بات تغذیه و تحلیل عکس) از نصب اول فعال است و نیازی به تنظیم کلید ندارد.
           files: dist/TaghzieHoshmand-v*.apk
           overwrite_files: true
