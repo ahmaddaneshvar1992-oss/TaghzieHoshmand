@@ -32,9 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -96,13 +94,11 @@ import ir.taghziehoshmand.app.billing.AiAccessStatus
 import ir.taghziehoshmand.app.ui.components.AnimatedFormSection
 import ir.taghziehoshmand.app.ui.components.CurvedHeader
 import ir.taghziehoshmand.app.ui.components.EmptyState
-import ir.taghziehoshmand.app.ui.components.PhotoCalorieSheet
 import ir.taghziehoshmand.app.ui.components.PrimaryButton
 import ir.taghziehoshmand.app.ui.components.StaggeredFadeSlide
 import ir.taghziehoshmand.app.ui.components.TrialExpiredPaywallGate
 import ir.taghziehoshmand.app.ui.components.directionalFadeSlideSpec
 import ir.taghziehoshmand.app.ui.components.rememberEntranceVisible
-import ir.taghziehoshmand.app.ui.components.rememberPhotoCalorieController
 import ir.taghziehoshmand.app.ui.theme.EmeraldDeep
 import ir.taghziehoshmand.app.ui.theme.Navy
 import ir.taghziehoshmand.app.ui.theme.NavyLight
@@ -144,11 +140,6 @@ fun MealLogScreen(nav: NavHostController) {
     var portionSheetFood by remember { mutableStateOf<Food?>(null) }
     var portionAlternatives by remember { mutableStateOf<List<Food>>(emptyList()) }
     var quickLogFeedback by remember { mutableStateOf<String?>(null) }
-    val photoController = rememberPhotoCalorieController(defaultMealType = selectedMeal)
-
-    LaunchedEffect(selectedMeal) {
-        photoController.setMealType(selectedMeal)
-    }
 
     LaunchedEffect(Unit) {
         planItems = container.planDao.forDay(today)
@@ -481,7 +472,7 @@ fun MealLogScreen(nav: NavHostController) {
                     val mealEntries = entries.filter { it.mealType == activeMeal }
                     Column(Modifier.fillMaxWidth()) {
                         if (mealEntries.isEmpty()) {
-                            EmptyState("برای ${MealType.names[activeMeal]} هنوز چیزی ثبت نشده است.\nمی‌توانید با عکس غذا، جستجو، بارکد یا ثبت صوتی اضافه کنید.", "🍽")
+                            EmptyState("برای ${MealType.names[activeMeal]} هنوز چیزی ثبت نشده است.\nمی‌توانید با جستجو، بارکد یا ثبت صوتی اضافه کنید.", "🍽")
                         } else {
                             mealEntries.forEach { e ->
                     Card(
@@ -613,70 +604,6 @@ fun MealLogScreen(nav: NavHostController) {
 
             Spacer(Modifier.height(14.dp))
 
-            // کارت تخمین کالری با عکس غذا (Gemini Multimodal + فال‌بک آفلاین)
-            StaggeredFadeSlide(visible = entered, index = 4) {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, Teal.copy(alpha = 0.35f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(Modifier.padding(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Image(
-                            painter = painterResource(R.drawable.img_photo_scan_1797010832737),
-                            contentDescription = "تخمین کالری با عکس غذا",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "تخمین کالری با عکس غذا (GLM-4.6V-Flash)",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                "عکس بشقاب را بفرستید تا نوع غذا، وزن تقریبی و کالری خودکار محاسبه شود.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(
-                            onClick = { photoController.startCamera(selectedMeal) },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("meal_photo_camera_button")
-                        ) {
-                            Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("دوربین غذا", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        OutlinedButton(
-                            onClick = { photoController.startGallery(selectedMeal) },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("meal_photo_gallery_button")
-                        ) {
-                            Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("انتخاب از گالری", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
-            }
 
             Spacer(Modifier.height(12.dp))
             StaggeredFadeSlide(visible = entered, index = 5) {
@@ -934,13 +861,6 @@ fun MealLogScreen(nav: NavHostController) {
             }
         )
     }
-
-    PhotoCalorieSheet(
-        controller = photoController,
-        onOpenFoodSearch = { mealType, areaTenths, grams, query ->
-            nav.navigate("foodSearch?meal=$mealType&area=$areaTenths&grams=$grams&q=${Uri.encode(query)}")
-        }
-    )
 
     portionSheetFood?.let { activeFood ->
         val dailyTarget = profile?.targets()?.targetKcal ?: 2000.0

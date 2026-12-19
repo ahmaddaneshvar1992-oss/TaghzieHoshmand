@@ -379,12 +379,12 @@ fun SettingsScreen(nav: NavHostController) {
 
             Spacer(Modifier.height(16.dp))
 
-            // هوش مصنوعی — متصل مستقیم به GLM-4.7-Flash (متنی) و GLM-4.6V-Flash (عکس غذا) + آفلاین هوشمند
+            // هوش مصنوعی — متصل مستقیم به GLM-4.7-Flash (متنی) + آفلاین هوشمند
             SectionTitle("هوش مصنوعی (GLM رایگان + آفلاین)")
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(14.dp)) {
                     Text(
-                        "چت، تحلیل هفتگی و پردازش گفتار با مدل متنی رایگان GLM-4.7-Flash و تخمین کالری از عکس غذا با مدل بینایی رایگان GLM-4.6V-Flash انجام می‌شود. در صورت قطع اینترنت یا نبود کلید، پایگاه دانش داخلی و برآوردگر آفلاین بشقاب فعال می‌شوند.",
+                        "چت، تحلیل هفتگی و پردازش گفتار با مدل متنی رایگان GLM-4.7-Flash انجام می‌شود. در صورت قطع اینترنت یا نبود کلید، پایگاه دانش داخلی فعال می‌شود.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -648,7 +648,7 @@ fun SettingsScreen(nav: NavHostController) {
                 Column(Modifier.padding(14.dp)) {
                     Text("درباره «تغذیه هوشمند»", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(6.dp))
-                    Text("نسخه ${Fa.num(ir.taghziehoshmand.app.BuildConfig.VERSION_NAME)} — کاملاً فارسی با هوش مصنوعی متنی GLM-4.7-Flash، تخمین کالری عکس غذا با GLM-4.6V-Flash، چت هوشمند، ثبت صوتی و بارکد غذا، موتور گفتار و پایگاه دانش آفلاین، یادآور هوشمند وعده و آب، گزارش PDF و Excel پزشکی.", style = MaterialTheme.typography.bodySmall)
+                    Text("نسخه ${Fa.num(ir.taghziehoshmand.app.BuildConfig.VERSION_NAME)} — کاملاً فارسی با هوش مصنوعی متنی GLM-4.7-Flash، چت هوشمند، ثبت صوتی و بارکد غذا، موتور گفتار و پایگاه دانش آفلاین، یادآور هوشمند وعده و آب، گزارش PDF و Excel پزشکی.", style = MaterialTheme.typography.bodySmall)
                 }
             }
 

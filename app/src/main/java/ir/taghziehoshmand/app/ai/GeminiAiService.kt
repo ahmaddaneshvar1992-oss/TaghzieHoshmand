@@ -1,6 +1,5 @@
 package ir.taghziehoshmand.app.ai
 
-import android.graphics.Bitmap
 import android.util.Log
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
@@ -15,14 +14,12 @@ import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
-import ir.taghziehoshmand.app.core.ImageDecodeUtil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
-import kotlin.math.roundToInt
 
 private const val TAG = "GeminiAiService"
 private const val PRIMARY_MODEL = "gemini-4-hydrogen"
@@ -43,46 +40,6 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "too many requests",
     "deadline exceeded",
 )
-
-/** یک قلم غذای شناسایی‌شده از عکس غذا */
-data class AnalyzedFoodItem(
-    val name: String,
-    val grams: Int,
-    val kcal: Int,
-    val protein: Double,
-    val carb: Double,
-    val fat: Double,
-    val portionLabel: String = ""
-) {
-    fun scaledTo(newGrams: Int): AnalyzedFoodItem {
-        val safeTarget = newGrams.coerceIn(5, 3000)
-        val base = grams.coerceAtLeast(1)
-        val factor = safeTarget.toDouble() / base.toDouble()
-        return copy(
-            grams = safeTarget,
-            kcal = (kcal * factor).roundToInt().coerceAtLeast(0),
-            protein = (protein * factor * 10.0).roundToInt() / 10.0,
-            carb = (carb * factor * 10.0).roundToInt() / 10.0,
-            fat = (fat * factor * 10.0).roundToInt() / 10.0
-        )
-    }
-}
-
-/** نتیجه کامل تحلیل تصویر غذا */
-data class MealPhotoAnalysis(
-    val dishSummary: String,
-    val confidence: String,
-    val items: List<AnalyzedFoodItem>,
-    val tip: String = "",
-    val fromCloud: Boolean = true,
-    val isFallbackOffline: Boolean = false
-) {
-    val totalKcal: Int get() = items.sumOf { it.kcal }
-    val totalGrams: Int get() = items.sumOf { it.grams }
-    val totalProtein: Double get() = items.sumOf { it.protein }
-    val totalCarb: Double get() = items.sumOf { it.carb }
-    val totalFat: Double get() = items.sumOf { it.fat }
-}
 
 /**
  * لایه ارتباط با Gemini از طریق Firebase AI Logic (بدون نیاز به کلید API، محافظت‌شده با App Check).
@@ -153,58 +110,6 @@ class GeminiAiService {
         Firebase.ai.generativeModel(
             modelName = FALLBACK_MODEL,
             generationConfig = voiceParseConfig(ThinkingLevel.MINIMAL)
-        )
-    }
-
-    private val photoAnalysisSchema by lazy {
-        Schema.obj(
-            properties = mapOf(
-                "dishSummary" to Schema.string(description = "Short Persian summary of the meal in the photo"),
-                "confidence" to Schema.enumeration(
-                    values = listOf("high", "medium", "low"),
-                    description = "Confidence in recognizing the food and portion"
-                ),
-                "tip" to Schema.string(description = "One short practical Persian nutrition tip for this meal"),
-                "items" to Schema.array(
-                    items = Schema.obj(
-                        properties = mapOf(
-                            "name" to Schema.string(description = "Persian name of this food item"),
-                            "portionLabel" to Schema.string(description = "Persian visual portion description such as یک کفگیر برنج"),
-                            "grams" to Schema.integer(description = "Estimated weight in grams"),
-                            "kcal" to Schema.integer(description = "Estimated calories (kcal) for this portion"),
-                            "protein" to Schema.double(description = "Estimated protein in grams"),
-                            "carb" to Schema.double(description = "Estimated carbohydrates in grams"),
-                            "fat" to Schema.double(description = "Estimated fat in grams")
-                        ),
-                        optionalProperties = listOf("portionLabel")
-                    ),
-                    description = "All distinct food and drink items visible in the photo"
-                )
-            ),
-            optionalProperties = listOf("tip")
-        )
-    }
-
-    private fun photoAnalysisConfig(level: ThinkingLevel) = generationConfig {
-        responseMimeType = "application/json"
-        responseSchema = photoAnalysisSchema
-        maxOutputTokens = 8192
-        thinkingConfig = thinkingConfig {
-            thinkingLevel = level
-        }
-    }
-
-    private val photoPrimaryModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = PRIMARY_MODEL,
-            generationConfig = photoAnalysisConfig(ThinkingLevel.LOW)
-        )
-    }
-
-    private val photoFallbackModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = FALLBACK_MODEL,
-            generationConfig = photoAnalysisConfig(ThinkingLevel.MINIMAL)
         )
     }
 
@@ -362,78 +267,6 @@ class GeminiAiService {
             if (out.size >= 8) break
         }
         return out
-    }
-
-    suspend fun analyzeMealPhotoStructured(
-        bitmap: Bitmap,
-        userHint: String = "",
-        ramadanMode: Boolean = false
-    ): MealPhotoAnalysis {
-        val scaledBitmap = ImageDecodeUtil.scaleDown(bitmap, 1024)
-        val promptText = buildString {
-            append("این عکس را به عنوان متخصص تغذیه ایرانی بررسی کن و همه غذاها، نان، برنج، خورش، سالاد یا نوشیدنی‌های قابل مشاهده را جداگانه شناسایی کن.\n")
-            append("وزن هر قلم را بر حسب گرم و بر اساس اندازه ظرف/قاشق/بشقاب واقع‌بینانه تخمین بزن و کالری، پروتئین، کربوهیدرات و چربی آن سهم را بنویس.\n")
-            if (userHint.isNotBlank()) {
-                append("توضیح یا اصلاح کاربر درباره عکس: ").append(userHint.trim()).append("\n")
-            }
-            if (ramadanMode) {
-                append("کاربر در حالت رمضان است؛ در نکته تغذیه‌ای، تعادل افطار یا سحر و نوشیدن آب را در نظر بگیر.\n")
-            }
-            append("تمام متن‌ها (dishSummary، name، portionLabel، tip) به فارسی روان باشد.")
-        }
-        val prompt = content {
-            image(scaledBitmap)
-            text(promptText)
-        }
-        val jsonStr = runWithFallback(
-            primary = photoPrimaryModel,
-            fallback = photoFallbackModel
-        ) { model ->
-            val sb = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) sb.append(delta)
-            }
-            sb.toString()
-        }
-        if (jsonStr.isBlank()) {
-            throw IllegalStateException("پاسخ تحلیل تصویر از Gemini خالی بود.")
-        }
-        val root = JSONObject(jsonStr)
-        val dishSummary = root.optString("dishSummary", "").trim().ifBlank { "وعده غذایی" }
-        val confidence = root.optString("confidence", "medium").trim()
-        val tip = root.optString("tip", "").trim()
-        val arr = root.optJSONArray("items")
-        val items = mutableListOf<AnalyzedFoodItem>()
-        if (arr != null) {
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val name = obj.optString("name", "").trim()
-                val kcal = obj.optInt("kcal", 0).coerceAtLeast(0)
-                val grams = obj.optInt("grams", 100).coerceIn(5, 3000)
-                if (name.isBlank() || kcal <= 0) continue
-                items.add(
-                    AnalyzedFoodItem(
-                        name = name,
-                        grams = grams,
-                        kcal = kcal,
-                        protein = obj.optDouble("protein", 0.0).coerceAtLeast(0.0),
-                        carb = obj.optDouble("carb", 0.0).coerceAtLeast(0.0),
-                        fat = obj.optDouble("fat", 0.0).coerceAtLeast(0.0),
-                        portionLabel = obj.optString("portionLabel", "").trim()
-                    )
-                )
-                if (items.size >= 10) break
-            }
-        }
-        return MealPhotoAnalysis(
-            dishSummary = dishSummary,
-            confidence = confidence,
-            items = items,
-            tip = tip,
-            fromCloud = true,
-            isFallbackOffline = false
-        )
     }
 
     fun friendlyError(e: Throwable): String {

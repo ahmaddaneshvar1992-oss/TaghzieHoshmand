@@ -181,7 +181,7 @@ fun IntroScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        IntroHighlightPill(Icons.Filled.QrCodeScanner, "ثبت غذا با عکس، صدا و بارکد")
+                        IntroHighlightPill(Icons.Filled.QrCodeScanner, "ثبت غذا با صدا و بارکد")
                         IntroHighlightPill(Icons.Filled.AutoAwesome, "مربی AI همیشه فعال")
                         IntroHighlightPill(Icons.Filled.Restaurant, "بانک غذای ایرانی")
                     }

@@ -34,7 +34,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BakeryDining
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.FitnessCenter
@@ -42,7 +41,6 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Settings
@@ -102,7 +100,6 @@ import ir.taghziehoshmand.app.ui.components.InfoStatCard
 import ir.taghziehoshmand.app.ui.components.MiniWaterWaveBackdrop
 import ir.taghziehoshmand.app.ui.components.MintWashBackground
 import ir.taghziehoshmand.app.ui.components.NewUserDiscountBanner
-import ir.taghziehoshmand.app.ui.components.PhotoCalorieSheet
 import ir.taghziehoshmand.app.ui.components.ProfileAvatarImage
 import ir.taghziehoshmand.app.ui.components.RingProgress
 import ir.taghziehoshmand.app.ui.components.SproutMascot
@@ -110,7 +107,6 @@ import ir.taghziehoshmand.app.ui.components.StaggeredFadeSlide
 import ir.taghziehoshmand.app.ui.components.StartupPermissionsDialog
 import ir.taghziehoshmand.app.ui.components.hasAllRuntimePermissions
 import ir.taghziehoshmand.app.ui.components.rememberEntranceVisible
-import ir.taghziehoshmand.app.ui.components.rememberPhotoCalorieController
 import ir.taghziehoshmand.app.ui.components.softContentFadeSlideSpec
 import ir.taghziehoshmand.app.ui.theme.Amber
 import ir.taghziehoshmand.app.ui.theme.AmberSoft
@@ -187,13 +183,6 @@ fun DashboardScreen(nav: NavHostController) {
         premiumQuotaHeadline = "🔒 دوره تست ۲ روزه به پایان رسید؛ برای ادامه ثبت غذا و آب، یکی از پلن‌های اشتراک را تهیه کنید."
         showPremiumSheet = true
     }
-    val photoController = rememberPhotoCalorieController(
-        defaultMealType = container.ai.mealTypeByClock(
-            settings.ramadanMode,
-            settings.suhoorMinute,
-            settings.iftarMinute
-        )
-    )
 
     val isDark = isAppDark()
     val entered = rememberEntranceVisible()
@@ -583,7 +572,7 @@ fun DashboardScreen(nav: NavHostController) {
 
             Spacer(Modifier.height(16.dp))
 
-            // بخش اقدام سریع (۲×۲ کارت پاستیلی در روشن / شیشه‌ای رنگی در تیره + دکمه سریع گالری)
+            // بخش اقدام سریع (کارت‌های پاستیلی در روشن / شیشه‌ای رنگی در تیره)
             StaggeredFadeSlide(visible = entered, index = 4) {
                 Column {
                     Row(
@@ -601,57 +590,11 @@ fun DashboardScreen(nav: NavHostController) {
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    if (canLogFoodAndWater) photoController.startGallery()
-                                    else openFoodWaterPaywall()
-                                }
-                                .testTag("dashboard_photo_gallery_button")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Filled.PhotoLibrary,
-                                    contentDescription = "انتخاب عکس از گالری",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    if (canLogFoodAndWater) "از گالری" else "🔒 از گالری",
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
                     }
 
                     Spacer(Modifier.height(10.dp))
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        PastelQuickTile(
-                            title = "ثبت غذا با دوربین",
-                            subtitle = if (canLogFoodAndWater) "تخمین کالری از عکس" else "🔒 نیازمند خرید اشتراک",
-                            bgColor = if (isDark) Teal.copy(alpha = 0.18f) else TealSoft,
-                            iconBg = Teal,
-                            icon = Icons.Filled.CameraAlt,
-                            isDark = isDark,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("dashboard_photo_camera_button"),
-                            onClick = {
-                                if (canLogFoodAndWater) photoController.startCamera()
-                                else openFoodWaterPaywall()
-                            }
-                        )
                         PastelQuickTile(
                             title = "ثبت غذا",
                             subtitle = if (!canLogFoodAndWater) "🔒 دوره ۲ روزه تمام شد" else if (entries.isEmpty()) "وعده یا ثبت صوتی" else "${Fa.num(entries.size)} مورد امروز",
@@ -704,7 +647,7 @@ fun DashboardScreen(nav: NavHostController) {
 
                     Spacer(Modifier.height(12.dp))
 
-                    // چیپ‌های دسترسی سریع به جستجوی غذای ایرانی، ثبت غذا، عکس، برنامه غذایی، گالری و یادآورها
+                    // چیپ‌های دسترسی سریع به جستجوی غذای ایرانی، ثبت غذا، برنامه غذایی، گالری و یادآورها
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -720,13 +663,6 @@ fun DashboardScreen(nav: NavHostController) {
                             } else {
                                 openFoodWaterPaywall()
                             }
-                        }
-                        QuickShortcutChip(
-                            if (canLogFoodAndWater) "📸 اسکن عکس غذا" else "🔒 اسکن عکس غذا",
-                            Modifier.testTag("quick_photo_scan_chip")
-                        ) {
-                            if (canLogFoodAndWater) photoController.openEmptySheet()
-                            else openFoodWaterPaywall()
                         }
                         QuickShortcutChip("🎯 هدف وزن ایده‌آل", Modifier.testTag("quick_ideal_weight_chip")) { nav.navigate("idealWeight") }
                         QuickShortcutChip(
@@ -819,7 +755,7 @@ fun DashboardScreen(nav: NavHostController) {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        if (canLogFoodAndWater) photoController.openEmptySheet()
+                                        if (canLogFoodAndWater) nav.navigate(Routes.FOOD)
                                         else openFoodWaterPaywall()
                                     }
                                     .padding(16.dp),
@@ -829,7 +765,7 @@ fun DashboardScreen(nav: NavHostController) {
                                     Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(if (canLogFoodAndWater) "📸" else "🔒", fontSize = 22.sp)
+                                    Text(if (canLogFoodAndWater) "🍽" else "🔒", fontSize = 22.sp)
                                 }
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
@@ -840,7 +776,7 @@ fun DashboardScreen(nav: NavHostController) {
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        if (canLogFoodAndWater) "برای تخمین کالری با عکس یا ثبت غذا لمس کنید" else "دوره تست ۲ روزه تمام شد — برای ثبت غذا اشتراک تهیه کنید",
+                                        if (canLogFoodAndWater) "برای ثبت غذا لمس کنید" else "دوره تست ۲ روزه تمام شد — برای ثبت غذا اشتراک تهیه کنید",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1005,13 +941,6 @@ fun DashboardScreen(nav: NavHostController) {
             onToast = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() }
         )
     }
-
-    PhotoCalorieSheet(
-        controller = photoController,
-        onOpenFoodSearch = { mealType, areaTenths, grams, query ->
-            nav.navigate("foodSearch?meal=$mealType&area=$areaTenths&grams=$grams&q=${Uri.encode(query)}")
-        }
-    )
 
     val needsStartupPerms = profile != null && !permissionsPromptSeen && !hasAllRuntimePermissions(context)
     if (needsStartupPerms) {

@@ -2,11 +2,8 @@ package ir.taghziehoshmand.app.ui.screens.ai
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -36,9 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -69,7 +64,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.navigation.NavHostController
 import ir.taghziehoshmand.app.R
 import ir.taghziehoshmand.app.TaghzieApp
@@ -77,7 +71,6 @@ import ir.taghziehoshmand.app.ai.FaTts
 import ir.taghziehoshmand.app.ai.OfflineSpeechModel
 import ir.taghziehoshmand.app.billing.AiAccessStatus
 import ir.taghziehoshmand.app.core.DayUtil
-import ir.taghziehoshmand.app.core.ImageDecodeUtil
 import ir.taghziehoshmand.app.data.model.ChatMsg
 import ir.taghziehoshmand.app.data.prefs.Settings
 import ir.taghziehoshmand.app.ui.components.AiAccessStatusPill
@@ -93,13 +86,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import java.io.File
 
 /**
- * چت هوش مصنوعی تغذیه — متصل مستقیم به GLM-4.7-Flash (متنی رایگان) و GLM-4.6V-Flash (عکس غذا) + آفلاین:
+ * چت هوش مصنوعی تغذیه — متصل مستقیم به GLM-4.7-Flash (متنی رایگان) + آفلاین:
  * - پاسخ‌دهی متنی شخصی‌سازی‌شده از طریق GLM-4.7-Flash
- * - تخمین کالری و درشت‌مغذی از عکس غذا با GLM-4.6V-Flash (و فال‌بک آفلاین حجم بشقاب)
  * - گفت‌وگوی صوتی دوطرفه فارسی + چیپ‌های آماده آفلاین و آنلاین
  */
 @Composable
@@ -342,79 +332,6 @@ fun AiChatScreen(nav: NavHostController) {
         if (granted) startVoiceQuestion() else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
-
-    fun analyzeImageUri(uri: Uri) {
-        if (sending) return
-        scope.launch {
-            if (settings.aiConsent == "online" && isOnline) {
-                val curAccess = container.billing.currentAccessStatus(today)
-                if (!curAccess.canUseAi) {
-                    upgradeQuotaHeadline = "⏳ سهمیه رایگان امروز تکمیل شد؛ برای تخمین نامحدود کالری با عکس غذا نسخه پلاس را فعال کنید."
-                    showUpgradeSheet = true
-                    return@launch
-                }
-            }
-            FaTts.stop()
-            busyText = "در حال تحلیل عکس غذا با GLM-4.6V-Flash 📸…"
-            streamingReply = ""
-            sending = true
-            try {
-                val bytes = withContext(Dispatchers.Default) {
-                    val bmp = ImageDecodeUtil.decodeOrientedBitmap(context, uri, 1024) ?: return@withContext null
-                    val baos = ByteArrayOutputStream()
-                    bmp.compress(Bitmap.CompressFormat.JPEG, 85, baos)
-                    baos.toByteArray()
-                }
-                if (bytes == null) {
-                    Toast.makeText(context, "تصویر قابل خواندن نبود؛ لطفاً عکس دیگری انتخاب کنید.", Toast.LENGTH_SHORT).show()
-                    return@launch
-                }
-                val res = container.ai.analyzeFoodImage(bytes, today)
-                if (res.fromCloud && res.items.isNotEmpty()) {
-                    container.billing.consumeAiCreditIfNeeded(today)
-                }
-            } catch (e: Exception) {
-                Toast.makeText(context, "خطا در تحلیل عکس غذا: ${e.message ?: "لطفاً دوباره تلاش کنید"}", Toast.LENGTH_SHORT).show()
-            } finally {
-                streamingReply = ""
-                sending = false
-            }
-        }
-    }
-
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) analyzeImageUri(uri)
-    }
-
-    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val uri = pendingCameraUri
-        pendingCameraUri = null
-        if (ok && uri != null) analyzeImageUri(uri)
-    }
-
-    fun launchCameraCapture() {
-        runCatching {
-            val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-            val file = File(dir, "chat_food_${System.currentTimeMillis()}.jpg")
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-            pendingCameraUri = uri
-            cameraLauncher.launch(uri)
-        }.onFailure {
-            Toast.makeText(context, "امکان باز کردن دوربین وجود ندارد.", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) launchCameraCapture()
-        else Toast.makeText(context, "برای عکاسی از غذا، مجوز دوربین را تأیید کنید یا از گالری انتخاب کنید.", Toast.LENGTH_SHORT).show()
-    }
-
-    fun shootFoodPhoto() {
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        if (granted) launchCameraCapture() else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-    }
-
     val quickQuestions = remember {
         listOf(
             "📊 تحلیل هفته",
@@ -474,7 +391,7 @@ fun AiChatScreen(nav: NavHostController) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text("مربی هوشمند تغذیه", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                Text("GLM-4.7-Flash متنی • GLM-4.6V-Flash تصویر + آفلاین", color = Color(0xFFCDEEE2), fontSize = 11.5.sp)
+                Text("GLM-4.7-Flash متنی + آفلاین", color = Color(0xFFCDEEE2), fontSize = 11.5.sp)
                 Spacer(Modifier.height(6.dp))
                 Box(
                     Modifier
@@ -720,50 +637,6 @@ fun AiChatScreen(nav: NavHostController) {
 
         Spacer(Modifier.height(6.dp))
 
-        // نوار سریع عکس غذا (دوربین و گالری) — با ارتفاع استاندارد ۴۸dp
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .padding(bottom = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Teal.copy(alpha = 0.13f))
-                    .border(1.dp, Teal.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                    .clickable(enabled = !sending) { shootFoodPhoto() }
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                    .testTag("chat_camera_button"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Icon(Icons.Filled.CameraAlt, contentDescription = "عکس غذا با دوربین", tint = Teal, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("📸 عکس از غذا", color = Teal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-                    .clickable(enabled = !sending) {
-                        imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                    .testTag("chat_gallery_button"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Icon(Icons.Filled.PhotoLibrary, contentDescription = "انتخاب عکس غذا از گالری", tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("🖼 انتخاب از گالری", color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
 
         // نوار ورودی — دکمه‌های استاندارد ۴۸dp
         Row(

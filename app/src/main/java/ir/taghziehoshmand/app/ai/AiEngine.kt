@@ -1,14 +1,10 @@
 package ir.taghziehoshmand.app.ai
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.util.Base64
 import android.util.Log
 import ir.taghziehoshmand.app.BuildConfig
 import ir.taghziehoshmand.app.core.DayUtil
 import ir.taghziehoshmand.app.core.Fa
-import ir.taghziehoshmand.app.core.ImageDecodeUtil
-import ir.taghziehoshmand.app.core.PortionEstimator
 import ir.taghziehoshmand.app.core.WeightModel
 import ir.taghziehoshmand.app.data.db.ChatDao
 import ir.taghziehoshmand.app.data.db.ExerciseDao
@@ -29,17 +25,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.time.LocalTime
 import kotlin.math.abs
 
 private const val ENGINE_TAG = "AiEngine"
 
 /**
- * موتور هوش مصنوعی تغذیه (GLM-4.7-Flash متنی + GLM-4.6V-Flash برای عکس غذا + هوش مصنوعی آفلاین):
+ * موتور هوش مصنوعی تغذیه (GLM-4.7-Flash متنی + هوش مصنوعی آفلاین):
  * - در حالت آنلاین: از GLM-4.7-Flash (متنی رایگان) برای چت، تحلیل هفته و استخراج گفتار استفاده می‌کند.
- * - برای ثبت غذا با دوربین/عکس: از GLM-4.6V-Flash (بینایی رایگان) برای تشخیص غذا و تخمین کالری استفاده می‌کند.
- * - در حالت قطع اینترنت، نبود کلید ZAI_API_KEY یا انتخاب «فقط آفلاین»، به موتور آفلاین و PortionEstimator سوییچ می‌کند.
+ * - در حالت قطع اینترنت، نبود کلید ZAI_API_KEY یا انتخاب «فقط آفلاین»، به موتور آفلاین سوییچ می‌کند.
  */
 class AiEngine(
     private val context: Context,
@@ -56,19 +50,6 @@ class AiEngine(
 ) {
 
     val gemini: GeminiAiService by lazy { GeminiAiService() }
-
-    data class PhotoEstimate(
-        val analysis: MealPhotoAnalysis,
-        val plateAreaCm2: Double = 0.0,
-        val plateQuality: Int = 1,
-        val note: String? = null
-    )
-
-    data class PhotoEstimateResult(
-        val summary: String,
-        val items: List<ParsedFood>,
-        val fromCloud: Boolean
-    )
 
     private fun isGlmBaseUrl(url: String): Boolean {
         val u = url.trim().lowercase()
@@ -344,238 +325,6 @@ class AiEngine(
         return VoiceParseResult(localItems, fromCloud = false)
     }
 
-    /**
-     * تخمین کالری و درشت‌مغذی‌ها از عکس غذا با GLM-4.6V-Flash (بینایی رایگان) یا سرور سفارشی،
-     * و فال‌بک هندسی آفلاین (PortionEstimator) در قطعی اینترنت، حالت آفلاین یا نبود کلید API.
-     */
-    suspend fun analyzePhotoForCalories(bitmap: Bitmap, userHint: String = ""): PhotoEstimate {
-        val settings = prefs.settingsFlow.first()
-        val plate = withContext(Dispatchers.Default) { PortionEstimator.estimate(bitmap) }
-        val customReady = hasCustomEndpoint(settings)
-        val glmReady = effectiveGlmKey().isNotBlank()
-
-        if (settings.aiConsent == "offline" || !connectivity.now() || (!customReady && !glmReady)) {
-            val reason = when {
-                settings.aiConsent == "offline" ->
-                    "حالت فقط‌آفلاین فعال است؛ برآورد حجم بشقاب انجام شد — برای جزئیات بیشتر نام غذا را جستجو کنید."
-                !connectivity.now() ->
-                    "اینترنت قطع است؛ برآورد حجم بشقاب انجام شد — نام غذا را از فهرست انتخاب کنید."
-                else ->
-                    "کلید رایگان ZAI_API_KEY برای تحلیل تصویر با GLM-4.6V-Flash تنظیم نشده؛ برآورد آفلاین حجم بشقاب انجام شد."
-            }
-            return PhotoEstimate(
-                analysis = offlinePhotoAnalysis(plate),
-                plateAreaCm2 = plate.areaCm2,
-                plateQuality = plate.quality,
-                note = reason
-            )
-        }
-
-        return try {
-            val analysis = if (customReady) {
-                analyzeViaCustomEndpoint(bitmap, userHint, settings)
-            } else {
-                analyzeViaGlmVision(bitmap, userHint, settings)
-            }
-            if (analysis.items.isEmpty()) {
-                PhotoEstimate(
-                    analysis = offlinePhotoAnalysis(plate, summaryOverride = analysis.dishSummary),
-                    plateAreaCm2 = plate.areaCm2,
-                    plateQuality = plate.quality,
-                    note = "غذای مشخصی در تصویر شناسایی نشد؛ می‌توانید توضیح کوتاهی بنویسید یا از جستجوی غذا انتخاب کنید."
-                )
-            } else {
-                PhotoEstimate(
-                    analysis = analysis,
-                    plateAreaCm2 = plate.areaCm2,
-                    plateQuality = plate.quality
-                )
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(ENGINE_TAG, "analyzePhotoForCalories cloud error", e)
-            PhotoEstimate(
-                analysis = offlinePhotoAnalysis(plate),
-                plateAreaCm2 = plate.areaCm2,
-                plateQuality = plate.quality,
-                note = friendlyError(e)
-            )
-        }
-    }
-
-    private fun offlinePhotoAnalysis(
-        plate: PortionEstimator.Result,
-        summaryOverride: String? = null
-    ): MealPhotoAnalysis {
-        val estGrams = if (plate.areaCm2 > 5.0) {
-            PortionEstimator.gramsFor(plate.areaCm2, "غذاهای ایرانی")
-        } else 0
-        val summary = summaryOverride?.takeIf { it.isNotBlank() }
-            ?: if (estGrams > 0) "برآورد آفلاین مساحت غذا (~${Fa.num(estGrams)} گرم)"
-            else "تحلیل آفلاین تصویر"
-        return MealPhotoAnalysis(
-            dishSummary = summary,
-            confidence = if (plate.quality >= 2) "medium" else "low",
-            items = emptyList(),
-            tip = "در حالت آفلاین می‌توانید با دکمه «جستجو و انتخاب دقیق غذا» مقدار پیشنهادی را مستقیم روی غذای دلخواه اعمال کنید.",
-            fromCloud = false,
-            isFallbackOffline = true
-        )
-    }
-
-    private suspend fun analyzeViaCustomEndpoint(
-        bitmap: Bitmap,
-        userHint: String,
-        settings: Settings
-    ): MealPhotoAnalysis {
-        val scaled = ImageDecodeUtil.scaleDown(bitmap, 1024)
-        val baos = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 85, baos)
-        val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-        val promptText = buildString {
-            append(Prompts.IMAGE_ANALYSIS_MULTI)
-            if (userHint.isNotBlank()) append("\nتوضیح کاربر: ").append(userHint.trim())
-        }
-        val reply = AiHttp.chat(
-            baseUrl = settings.ai.baseUrl.trim(),
-            apiKey = prefs.apiKey().trim(),
-            model = settings.ai.model.trim(),
-            messages = listOf(
-                AiMsg("user", listOf(promptText, AiHttp.ImagePart("data:image/jpeg;base64,$b64")))
-            ),
-            maxTokens = 1000,
-            temperature = 0.25
-        )
-        return parseVisionReply(reply)
-    }
-
-    private suspend fun analyzeViaGlmVision(
-        bitmap: Bitmap,
-        userHint: String,
-        settings: Settings
-    ): MealPhotoAnalysis {
-        val scaled = ImageDecodeUtil.scaleDown(bitmap, 1024)
-        val baos = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 82, baos)
-        val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-        val promptText = buildString {
-            append(Prompts.IMAGE_ANALYSIS_MULTI)
-            if (settings.ramadanMode) append("\nکاربر در حالت روزه‌داری/رمضان است؛ تخمین را واقع‌بینانه انجام بده.")
-            if (userHint.isNotBlank()) append("\nتوضیح کاربر: ").append(userHint.trim())
-        }
-        val reply = glmTextChat(
-            settings = settings,
-            messages = listOf(
-                AiMsg("user", listOf(promptText, AiHttp.ImagePart("data:image/jpeg;base64,$b64")))
-            ),
-            maxTokens = 1400,
-            temperature = 0.25,
-            modelOverride = AiConfig.GLM_VISION_MODEL
-        )
-        return parseVisionReply(reply)
-    }
-
-    private fun parseVisionReply(reply: String): MealPhotoAnalysis {
-        val parsed = parseFoodItems(reply)
-        val summary = reply.lines()
-            .firstOrNull { it.trim().startsWith("نظر کلی") }
-            ?.substringAfter(":", "")?.trim()
-            ?.takeIf { it.isNotBlank() } ?: "وعده غذایی"
-        val tip = reply.lines()
-            .firstOrNull { it.trim().startsWith("نکته") }
-            ?.substringAfter(":", "")?.trim()
-            .orEmpty()
-        return MealPhotoAnalysis(
-            dishSummary = summary,
-            confidence = "medium",
-            items = parsed.map {
-                AnalyzedFoodItem(
-                    name = it.name,
-                    grams = it.grams.toInt().coerceIn(5, 3000),
-                    kcal = it.kcal.toInt().coerceAtLeast(0),
-                    protein = it.protein,
-                    carb = it.carb,
-                    fat = it.fat
-                )
-            },
-            tip = tip,
-            fromCloud = true,
-            isFallbackOffline = false
-        )
-    }
-
-    /** تحلیل مستقیم تصویر بایت‌ها و ثبت خودکار در چت / وعده (سازگار با چت هوش مصنوعی) */
-    suspend fun analyzeFoodImage(imageBytes: ByteArray, dayId: Long): PhotoEstimateResult {
-        val bitmap = ImageDecodeUtil.decodeOrientedFromBytes(imageBytes, 1024)
-            ?: return PhotoEstimateResult(
-                summary = "تصویر قابل خواندن نبود؛ لطفاً یک عکس واضح‌تر انتخاب کنید.",
-                items = emptyList(),
-                fromCloud = false
-            )
-        val est = analyzePhotoForCalories(bitmap)
-        val settings = prefs.settingsFlow.first()
-        val mealType = mealTypeByClock(settings.ramadanMode, settings.suhoorMinute, settings.iftarMinute)
-        val parsed = est.analysis.items.map {
-            ParsedFood(
-                name = it.name,
-                grams = it.grams.toDouble(),
-                kcal = it.kcal.toDouble(),
-                protein = it.protein,
-                carb = it.carb,
-                fat = it.fat
-            )
-        }
-        val canLogFood = runCatching {
-            ir.taghziehoshmand.app.TaghzieApp.container(context).billing.currentAccessStatus(dayId).canLogFoodAndWater
-        }.getOrDefault(false)
-        if (parsed.isNotEmpty() && canLogFood) {
-            parsed.forEach { f ->
-                mealDao.insert(
-                    MealEntry(
-                        dayId = dayId,
-                        mealType = mealType,
-                        foodId = null,
-                        name = f.name,
-                        grams = f.grams,
-                        kcal = f.kcal,
-                        protein = f.protein,
-                        carb = f.carb,
-                        fat = f.fat,
-                        source = FoodSource.AI_PHOTO
-                    )
-                )
-            }
-        }
-        val summaryText = buildString {
-            append("📸 ").append(est.analysis.dishSummary).append("\n\n")
-            if (est.analysis.items.isNotEmpty()) {
-                est.analysis.items.forEach { item ->
-                    append("• ").append(item.name)
-                    if (item.portionLabel.isNotBlank()) append(" (${item.portionLabel})")
-                    append(" — ").append(Fa.num(item.grams)).append(" گرم • ")
-                    append(Fa.num(item.kcal)).append(" کالری\n")
-                }
-                append("\n🔥 جمع کل: ").append(Fa.num(est.analysis.totalKcal)).append(" کیلوکالری")
-                append(" (پ ").append(Fa.d(est.analysis.totalProtein))
-                append(" • ک ").append(Fa.d(est.analysis.totalCarb))
-                append(" • چ ").append(Fa.d(est.analysis.totalFat)).append(" گرم)")
-                append("\n✅ اقلام بالا در «").append(MealType.names[mealType]).append("» امروز ثبت شد.")
-            } else if (!est.note.isNullOrBlank()) {
-                append("⚠️ ").append(est.note)
-            }
-            if (est.analysis.tip.isNotBlank()) {
-                append("\n\n💡 ").append(est.analysis.tip)
-            }
-        }
-        chatDao.insert(ChatMsg(role = 0, text = "[عکس غذا برای تخمین کالری 📸]"))
-        chatDao.insert(ChatMsg(role = 1, text = summaryText))
-        return PhotoEstimateResult(
-            summary = summaryText,
-            items = parsed,
-            fromCloud = est.analysis.fromCloud
-        )
-    }
 
     private fun normFa(s: String): String = s
         .replace('\u200c', ' ')
