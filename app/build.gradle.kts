@@ -27,8 +27,8 @@ android {
         applicationId = "ir.taghziehoshmand.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
-        versionName = "1.11.0"
+        versionCode = 25
+        versionName = "1.11.1"
         resourceConfigurations += listOf("fa")
         vectorDrawables { useSupportLibrary = true }
         // کتابخانهٔ اجرای مدل هوشمند (شامل x86/x86_64 برای اجرای شبیه‌ساز)
@@ -47,9 +47,13 @@ android {
                 }
             }
         }
-        val rawZaiKey = (envProps["ZAI_API_KEY"] ?: System.getenv("ZAI_API_KEY") ?: "")
+        // نسخهٔ ۱.۱۱.۱: کلید پیش‌فرض GLM به‌صورت ثابت داخل برنامه تنظیم شده است —
+        // اولویت: فایل .env ← متغیر محیطی ← کلید پیش‌فرض زیر.
+        // اگر کلید جدیدی می‌خواهید فقط همین رشته را عوض کنید (AiEngine خودش از BuildConfig می‌خواند).
+        val zaiKeyDefault = "4983087041b8482dbb6ffd51bda6e89d.VaB9XJ69RiXkmQ1J"
+        val rawZaiKey = (envProps["ZAI_API_KEY"] ?: System.getenv("ZAI_API_KEY") ?: zaiKeyDefault)
             .takeIf { it.isNotBlank() && it != "YOUR_ZAI_API_KEY" }
-            ?: ""
+            ?: zaiKeyDefault
         val escapedZaiKey = rawZaiKey.replace("\\", "\\\\").replace("\"", "\\\"")
         buildConfigField("String", "ZAI_API_KEY", "\"$escapedZaiKey\"")
     }
