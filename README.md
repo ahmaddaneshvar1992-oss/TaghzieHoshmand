@@ -5,7 +5,7 @@
 ## 📥 دانلود و نصب — نسخهٔ ۱.۱۲.۰
 
 - **همهٔ نسخه‌ها:** صفحهٔ [Releases](https://github.com/ahmaddaneshvar1992-oss/TaghzieHoshmand/releases)
-- **فایل نصب نسخهٔ فعلی (universal — همهٔ گوشی‌ها):** [TaghzieHoshmand-v1.12.0-universal.apk](https://github.com/ahmaddaneshvar1992-oss/TaghzieHoshmand/releases/download/v1.12.0/TaghzieHoshmand-v1.12.0-universal.apk)
+- **فایل نصب نسخهٔ فعلی (universal — همهٔ گوشی‌ها):** [Calro-v1.13.1-universal.apk](https://github.com/ahmaddaneshvar1992-oss/TaghzieHoshmand/releases/download/v1.13.1/Calro-v1.13.1-universal.apk)
 
 **نصب:** فایل APK را دانلود و باز کنید (در صورت پرسش، اجازهٔ «نصب از این منبع» را بدهید). مینیمم اندروید ۸. هوش مصنوعی (چت‌بات تغذیه) **از همان نصب اول کار می‌کند** و نیازی به وارد کردن کلید API نیست.
 

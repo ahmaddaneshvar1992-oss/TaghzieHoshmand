@@ -29,7 +29,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TaghzieHoshmand-release-apk
+          name: Calro-release-apk
           path: app/build/outputs/apk/release/*.apk
 
       # انتشار خودکار: نام فایل از versionName خوانده می‌شود (بدون نیاز به ویرایش workflow)
@@ -46,7 +46,7 @@ jobs:
             base=$(basename "$f" .apk)
             abi=${base#app-}; abi=${abi%-release}
             if [ -z "$abi" ] || [ "$abi" = "release" ]; then abi="universal"; fi
-            cp "$f" "dist/TaghzieHoshmand-v${VER}-${abi}.apk"
+            cp "$f" "dist/Calro-v${VER}-${abi}.apk"
           done
           ls -la dist
 
@@ -54,12 +54,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VER }}
-          name: نسخه ${{ env.VER }} — تغذیه هوشمند
+          name: نسخه ${{ env.VER }} — کالرو (Calro)
           body: |
             **کدام فایل را نصب کنم؟**
             - انتخاب پیش‌فرض: فایل **universal** — سازگار با همهٔ گوشی‌ها (هم هستهٔ ۶۴بیتی و هم ۳۲بیتی)
             - اگر فایل **arm64-v8a** در این صفحه موجود بود، برای گوشی‌های امروزی سبک‌تر است
 
             همهٔ فایل‌ها **Release رسمی با R8** هستند (بدون حالت debuggable، کد کوچک‌شده) و با کلید ثابت taghzie امضا شده‌اند — نصب مستقیم روی نسخهٔ قبلی بدون حذف. هوش مصنوعی (چت‌بات تغذیه و تحلیل عکس) از نصب اول فعال است و نیازی به تنظیم کلید ندارد.
-          files: dist/TaghzieHoshmand-v*.apk
+          files: dist/Calro-v*.apk
           overwrite_files: true
