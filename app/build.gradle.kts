@@ -27,8 +27,8 @@ android {
         applicationId = "ir.taghziehoshmand.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "1.12.0"
+        versionCode = 27
+        versionName = "1.12.1"
         resourceConfigurations += listOf("fa")
         vectorDrawables { useSupportLibrary = true }
         // کتابخانهٔ اجرای مدل هوشمند (شامل x86/x86_64 برای اجرای شبیه‌ساز)
@@ -171,7 +171,7 @@ dependencies {
     // قفل اثر انگشت (BiometricPrompt) — نسخه ۱.۵.۱
     implementation("androidx.biometric:biometric:1.1.0")
 
-    // موتور تشخیص گفتار کاملاً آفلاین فارسی (Vosk — مدل اختیاری ~۱٫۷ گیگابایت) — نسخهٔ ۱.۵.۳
+    // موتور تشخیص گفتار کاملاً آفلاین فارسی (Vosk — مدل اختیاری سبک ~۵۳ مگابایت) — نسخهٔ ۱.۵.۳، مدل سبک از ۱.۱۲.۱
     implementation("com.alphacephei:vosk-android:0.3.47")
     implementation("net.java.dev.jna:jna:5.13.0@aar")
 

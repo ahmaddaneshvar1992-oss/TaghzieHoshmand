@@ -684,7 +684,7 @@ fun SettingsScreen(nav: NavHostController) {
     }
 }
 
-/** کارت مدیریت مدل گفتار آفلاین فارسی (Vosk) — دانلود اختیاری ۱٫۷ گیگابایتی */
+/** کارت مدیریت مدل گفتار آفلاین فارسی (Vosk) — دانلود اختیاری سبک (حدود ۵۳ مگابایت) */
 @Composable
 private fun SpeechModelCard() {
     val context = LocalContext.current
@@ -761,15 +761,15 @@ private fun SpeechModelCard() {
                 }
                 OfflineSpeechModel.Status.Idle -> {
                     val free = OfflineSpeechModel.freeSpaceBytes(context)
-                    val enough = free >= OfflineSpeechModel.MODEL_SIZE_BYTES + 1_900_000_000L
+                    val enough = free >= OfflineSpeechModel.MODEL_SIZE_BYTES + 500_000_000L
                     Text(
-                        "حجم مدل: حدود ۱٫۷ گیگابایت — برای باز کردن بسته حدود ۳٫۵ گیگابایت فضای خالی لازم است. فضای آزاد فعلی: ${Fa.num((free / 1_000_000_000L).toInt())} گیگابایت",
+                        "حجم مدل: حدود ۵۳ مگابایت — برای باز کردن بسته حدود ۵۵۰ مگابایت فضای خالی لازم است. فضای آزاد فعلی: ${Fa.num((free / 1_000_000L).toInt())} مگابایت",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (enough) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFFF59E0B)
                     )
                     Spacer(Modifier.height(10.dp))
                     PrimaryButton(
-                        text = "دانلود مدل گفتار آفلاین (۱٫۷ گیگابایت)",
+                        text = "دانلود مدل گفتار آفلاین (۵۳ مگابایت)",
                         emoji = "⬇️",
                         container = Navy,
                         onClick = { OfflineSpeechModel.startDownload(context) }

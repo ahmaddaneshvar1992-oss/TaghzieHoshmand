@@ -749,13 +749,13 @@ fun MealLogScreen(nav: NavHostController) {
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    "برای تشخیص گفتار آفلاین روی دستگاه (۱٫۷ گیگابایت)، می‌توانید مدل گفتار فارسی را دانلود کنید.",
+                                    "برای تشخیص گفتار آفلاین روی دستگاه (حدود ۵۳ مگابایت)، می‌توانید مدل گفتار فارسی را دانلود کنید.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 PrimaryButton(
-                                    text = "دانلود مدل گفتار آفلاین (۱٫۷ گیگابایت)",
+                                    text = "دانلود مدل گفتار آفلاین (۵۳ مگابایت)",
                                     emoji = "⬇️",
                                     container = Teal,
                                     onClick = { OfflineSpeechModel.startDownload(context) }

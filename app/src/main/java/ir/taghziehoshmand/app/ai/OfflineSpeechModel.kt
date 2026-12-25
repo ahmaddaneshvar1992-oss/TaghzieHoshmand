@@ -28,8 +28,8 @@ import java.util.zip.ZipInputStream
 /**
  * موتور تشخیص گفتار کاملاً آفلاین فارسی (Vosk) — نسخهٔ ۱.۵.۳
  *
- * مدل بزرگ فارسی (حدود ۱٫۷ گیگابایت) به‌صورت «اختیاری» و با درخواست خود کاربر
- * دانلود و روی دستگاه نصب می‌شود؛ پس از آن ثبت صوتی غذا بدون اینترنت و
+ * مدل سبک فارسی vosk-model-small-fa-0.42 (حدود ۵۳ مگابایت) به‌صورت «اختیاری» و با درخواست خود کاربر
+ * دانلود و روی دستگاه نصب می‌شود (نسخهٔ ۱.۱۲.۱ — جایگزین مدل بزرگ ۱٫۷ گیگابایتی)؛ پس از آن ثبت صوتی غذا بدون اینترنت و
  * بدون سرویس گفتار گوگل (که روی بسیاری از گوشی‌ها خطا می‌دهد) کار می‌کند.
  *
  * جریان کار:
@@ -40,14 +40,18 @@ import java.util.zip.ZipInputStream
  */
 object OfflineSpeechModel {
 
-    private const val MODEL_NAME = "vosk-model-fa-0.42"
-    private const val MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-fa-0.42.zip"
-    const val MODEL_SIZE_BYTES = 1_667_089_770L // حجم فایل زیپ — حدود ۱٫۷ گیگابایت
+    private const val MODEL_NAME = "vosk-model-small-fa-0.42"
+    private const val MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-fa-0.42.zip"
+    const val MODEL_SIZE_BYTES = 53_431_220L // حجم فایل زیپ — حدود ۵۳ مگابایت
     // نسخهٔ ۱.۹: SHA-256 واقعی فایل رسمی (اگر خالی باشد، فقط اندازه + CRC استخراج بررسی می‌شود)
-    private const val EXPECTED_SHA256 = ""
+    // نسخهٔ ۱.۱۲.۱: SHA-256 مدل سبک رسمی vosk-model-small-fa-0.42
+    private const val EXPECTED_SHA256 = "977cb5faa538f3a835ccfd35f5f6d8284b5c450b89c700b9bd4736b66536ad46"
+    // مدل بزرگ ۱٫۷ گیگابایتی نسخه‌های قبل از ۱.۱۲.۱ — پس از ارتقا یک‌بار حذف می‌شود
+    private const val LEGACY_MODEL_NAME = "vosk-model-fa-0.42"
     private const val PREFS_NAME = "vosk_offline_prefs"
     private const val KEY_DOWNLOAD_ID = "download_id"
     private const val KEY_READY = "model_ready"
+    private const val KEY_LEGACY_CLEANED = "legacy_big_model_cleaned"
 
     sealed class Status {
         object Idle : Status()
@@ -118,10 +122,11 @@ object OfflineSpeechModel {
         val cur = _status.value
         if (cur is Status.Downloading || cur is Status.Unpacking) return true
 
+        migrateLegacyModel(appCtx)
         val free = freeSpaceBytes(appCtx)
-        if (free < MODEL_SIZE_BYTES + 1_900_000_000L) {
+        if (free < MODEL_SIZE_BYTES + 500_000_000L) {
             _status.value = Status.Error(
-                "فضای خالی گوشی کافی نیست؛ حدود ۳٫۵ گیگابایت فضا لازم است. فضای آزاد فعلی: ${(free / 1_000_000_000L)} گیگابایت"
+                "فضای خالی گوشی کافی نیست؛ حدود ۵۵۰ مگابایت فضا لازم است. فضای آزاد فعلی: ${(free / 1_000_000L)} مگابایت"
             )
             return false
         }
@@ -184,12 +189,24 @@ object OfflineSpeechModel {
         _status.value = Status.Idle
     }
 
+    /** نسخهٔ ۱.۱۲.۱: حذف یک‌بارهٔ مدل بزرگ ۱٫۷ گیگابایتی نسخه‌های قبلی — با ارتقای اپ خودکار انجام می‌شود */
+    private fun migrateLegacyModel(context: Context) {
+        val appCtx = context.applicationContext
+        val p = prefs(appCtx)
+        if (p.getBoolean(KEY_LEGACY_CLEANED, false)) return
+        p.edit().putBoolean(KEY_LEGACY_CLEANED, true).apply()
+        val root = rootDir(appCtx)
+        runCatching { File(root, "$LEGACY_MODEL_NAME.zip").delete() }
+        runCatching { File(root, LEGACY_MODEL_NAME).deleteRecursively() }
+    }
+
     /**
      * اگر دانلود قبلی تمام شده ولی هنوز باز نشده (یا اپ وسط کار بسته شده)،
      * فرایند را از همان‌جا ادامه می‌دهد — در LaunchedEffect صفحهٔ تنظیمات صدا زده می‌شود.
      */
     fun resumePending(context: Context) {
         val appCtx = context.applicationContext
+        migrateLegacyModel(appCtx)
         if (isReady(appCtx)) {
             if (_status.value != Status.Ready) _status.value = Status.Ready
             return
