@@ -41,7 +41,7 @@ class AppContainer(context: Context) {
 
     /** نسخهٔ ۱.۱۰: چت هوشمند — ابری با رضایت صریح + فال‌بک خودکار آفلاین */
     val ai: AiEngine by lazy {
-        AiEngine(context, prefs, connectivity, chatDao, mealDao, weightDao, exerciseDao, foodDao, waterDao, stepDao, appScope)
+        AiEngine(context, prefs, connectivity, chatDao, mealDao, weightDao, exerciseDao, foodDao, waterDao, stepDao, reminderDao, reminders, appScope)
     }
     /** مشاهده‌گر زندهٔ اتصال اینترنت — سوئیچ خودکار ابری/آفلاین */
     val connectivity by lazy { ir.taghziehoshmand.app.core.ConnectivityObserver(context) }

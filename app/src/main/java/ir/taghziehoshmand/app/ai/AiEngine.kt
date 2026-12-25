@@ -1,5 +1,12 @@
 package ir.taghziehoshmand.app.ai
 
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.json.Json
+import ir.taghziehoshmand.app.data.model.Reminder
+import ir.taghziehoshmand.app.data.model.WaterLog
+import ir.taghziehoshmand.app.data.model.WeightLog
+import ir.taghziehoshmand.app.data.model.ExerciseLog
 import android.content.Context
 import android.util.Log
 import ir.taghziehoshmand.app.BuildConfig
@@ -30,6 +37,46 @@ import kotlin.math.abs
 
 private const val ENGINE_TAG = "AiEngine"
 
+/** یک قلم غذای درخواستی مربی در JSON */
+@Serializable
+data class CoachActionItem(
+    val name: String,
+    val qty: Double = 1.0,
+    val unit: String = ""
+)
+
+/** اکشن اجرایی مربی (ثبت غذا/آب/وزن/ورزش، یادآور، حافظه) — نسخهٔ ۱.۱۳.۰ */
+@Serializable
+data class CoachAction(
+    val type: String = "",
+    val meal: String? = null,
+    val items: List<CoachActionItem> = emptyList(),
+    val ml: Int? = null,
+    val kg: Double? = null,
+    val name: String? = null,
+    val minutes: Int? = null,
+    val title: String? = null,
+    val time: String? = null,
+    val fact: String? = null
+)
+
+/** نتیجهٔ یک نوبت گفتگو با مربی: متن نمایشی + اکشن‌های در انتظار اجرا */
+data class CoachTurn(
+    val reply: String,
+    val intent: String = "",
+    val actions: List<CoachAction> = emptyList(),
+    val needsConfirmation: Boolean = false
+)
+
+/** ساختار خام JSON خروجی مدل */
+@Serializable
+private data class CoachPayload(
+    val intent: String = "",
+    val reply: String = "",
+    val actions: List<CoachAction> = emptyList(),
+    @SerialName("needs_confirmation") val needsConfirmation: Boolean = false
+)
+
 /**
  * موتور هوش مصنوعی تغذیه (GLM-4.7-Flash متنی + هوش مصنوعی آفلاین):
  * - در حالت آنلاین: از GLM-4.7-Flash (متنی رایگان) برای چت، تحلیل هفته و استخراج گفتار استفاده می‌کند.
@@ -46,6 +93,8 @@ class AiEngine(
     private val foodDao: FoodDao,
     private val waterDao: ir.taghziehoshmand.app.data.db.WaterDao,
     private val stepDao: ir.taghziehoshmand.app.data.db.StepDao,
+    private val reminderDao: ir.taghziehoshmand.app.data.db.ReminderDao,
+    private val reminders: ir.taghziehoshmand.app.service.ReminderScheduler,
     private val scope: CoroutineScope
 ) {
 
@@ -435,48 +484,56 @@ class AiEngine(
         text: String,
         dayId: Long,
         onStreamText: (String) -> Unit = {}
-    ): String {
+    ): CoachTurn {
         chatDao.insert(ChatMsg(role = 0, text = text))
+        // فیلتر ایمنی: علائم اختلال خوردن → بدون توصیهٔ رژیمی و بدون فراخوانی مدل
+        val guard = SafetyGuard.check(text)
+        if (guard is SafetyGuard.Result.Block) {
+            chatDao.insert(ChatMsg(role = 1, text = guard.message))
+            return CoachTurn(reply = guard.message)
+        }
         val settings = prefs.settingsFlow.first()
         val snap = snapshot(dayId)
 
         offlineQuickAnswer(text)?.let {
             chatDao.insert(ChatMsg(role = 1, text = it))
-            return it
+            return CoachTurn(reply = it)
         }
         snackReply(text, snap)?.let {
             chatDao.insert(ChatMsg(role = 1, text = it))
-            return it
+            return CoachTurn(reply = it)
         }
 
         val netUp = connectivity.now()
         val onlineAllowed = settings.aiConsent == "online"
         val hasCloudAccess = hasCustomEndpoint(settings) || effectiveGlmKey().isNotBlank()
-        val reply: String = when {
+        val turn: CoachTurn = when {
             !onlineAllowed ->
-                offlineReply(text, snap) + "\n\n📵 حالت آفلاین فعال — پاسخ فوری از پایگاه دانش داخلی"
+                CoachTurn(offlineReply(text, snap) + "\n\n📵 حالت آفلاین فعال — پاسخ فوری از پایگاه دانش داخلی")
 
             !netUp ->
-                offlineReply(text, snap) + "\n\n📶 آفلاین — پاسخ از هوش مصنوعی داخلی داده شد"
+                CoachTurn(offlineReply(text, snap) + "\n\n📶 آفلاین — پاسخ از هوش مصنوعی داخلی داده شد")
 
             !hasCloudAccess ->
-                offlineReply(text, snap) + "\n\n🔑 کلید رایگان GLM-4.7-Flash (ZAI_API_KEY) هنوز تنظیم نشده؛ پاسخ از هوش مصنوعی داخلی داده شد"
+                CoachTurn(offlineReply(text, snap) + "\n\n🔑 کلید رایگان GLM-4.7-Flash (ZAI_API_KEY) هنوز تنظیم نشده؛ پاسخ از هوش مصنوعی داخلی داده شد")
 
             else -> try {
-                chatViaCloud(text, snap, onStreamText)
+                coachViaCloud(text, snap, settings)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(ENGINE_TAG, "sendUserMessage cloud error", e)
                 val errText = friendlyError(e)
-                "⚠️ $errText\n\n— پاسخ پشتیبان از پایگاه دانش داخلی:\n${offlineReply(text, snap)}"
+                CoachTurn("⚠️ $errText\n\n— پاسخ پشتیبان از پایگاه دانش داخلی:\n${offlineReply(text, snap)}")
             }
         }
-        chatDao.insert(ChatMsg(role = 1, text = reply))
-        if (netUp && onlineAllowed && hasCloudAccess && !reply.startsWith("⚠️")) {
-            scope.launch { runCatching { maybeExtractMemory(text, reply) } }
+        // هشدار مشورت پزشک برای شرایط پزشکی حساس (نسخهٔ ۱.۱۳.۰)
+        val finalReply = if (guard is SafetyGuard.Result.AddNote) turn.reply + "\n\n" + guard.note else turn.reply
+        chatDao.insert(ChatMsg(role = 1, text = finalReply))
+        if (netUp && onlineAllowed && hasCloudAccess && !finalReply.startsWith("⚠️")) {
+            scope.launch { runCatching { maybeExtractMemory(text, finalReply) } }
         }
-        return reply
+        return turn.copy(reply = finalReply)
     }
 
     /** تحلیل هفته با GLM-4.7-Flash یا فال‌بک قاعده‌محور داخلی */
@@ -624,6 +681,227 @@ class AiEngine(
         if (newLines.isEmpty()) return
         val old = settings.aiMemory.lines().filter { it.isNotBlank() }
         val merged = (old + newLines)
+            .distinctBy { it.trim().lowercase() }
+            .takeLast(12)
+            .joinToString("\n")
+        prefs.saveSettings(settings.copy(aiMemory = merged.take(1200)))
+    }
+    // ═══ مربی هوشمند با خروجی JSON قاعدمند و اجرای اکشن — نسخهٔ ۱.۱۳.۰ ═══
+
+    private val coachJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    /** گفتگو با مربی: پرامپت کامل با دادهٔ واقعی اپ + تاریخچه + خروجی JSON (بدون استریم) */
+    private suspend fun coachViaCloud(text: String, snap: UserSnapshot, settings: Settings): CoachTurn {
+        val sys = Prompts.coachSystemPrompt(
+            profileSection = Prompts.profileSection(snap.profile),
+            targetsSection = Prompts.targetsSection(snap.profile),
+            allergiesSection = Prompts.allergiesSection(settings.aiMemory),
+            preferencesSection = Prompts.preferencesSection(settings.aiMemory),
+            todaySection = Prompts.todaySection(snap),
+            memorySection = settings.aiMemory.trim().ifBlank { "هنوز حافظه‌ای ثبت نشده" },
+            foodDbSection = Prompts.foodDbSection(relatedFoods(text)),
+            datetimeSection = Prompts.datetimeSection()
+        )
+        val historyRows = chatDao.all().first().dropLast(1).takeLast(12)
+        val messages = mutableListOf(AiMsg("system", sys))
+        historyRows.forEach {
+            messages.add(AiMsg(if (it.role == 0) "user" else "assistant", it.text))
+        }
+        messages.add(AiMsg("user", text))
+        // خروجی JSON است؛ استریم خام به کاربر نمایش داده نمی‌شود
+        val raw = if (hasCustomEndpoint(settings)) {
+            AiHttp.chat(
+                baseUrl = settings.ai.baseUrl.trim(),
+                apiKey = prefs.apiKey().trim(),
+                model = settings.ai.model.trim(),
+                messages = messages,
+                maxTokens = 2400,
+                temperature = 0.6
+            )
+        } else {
+            glmTextChat(
+                settings = settings,
+                messages = messages,
+                maxTokens = 2400,
+                temperature = 0.6,
+                onPartial = null
+            )
+        }
+        return parseCoachTurn(raw)
+    }
+
+    /** تبدیل خروجی خام مدل به CoachTurn — اگر JSON خراب بود، کل متن به‌عنوان پاسخ نمایش داده می‌شود */
+    private fun parseCoachTurn(raw: String): CoachTurn {
+        val cleaned = raw.trim()
+            .removePrefix("```json").removePrefix("```JSON").removePrefix("```")
+            .removeSuffix("```").trim()
+        val start = cleaned.indexOf('{')
+        val end = cleaned.lastIndexOf('}')
+        if (start < 0 || end <= start) return CoachTurn(reply = cleaned.ifBlank { raw })
+        val payload = runCatching { coachJson.decodeFromString<CoachPayload>(cleaned.substring(start, end + 1)) }
+            .getOrNull() ?: return CoachTurn(reply = cleaned)
+        return CoachTurn(
+            reply = payload.reply.ifBlank { cleaned },
+            intent = payload.intent,
+            actions = payload.actions.filter { it.type.isNotBlank() },
+            needsConfirmation = payload.needsConfirmation
+        )
+    }
+
+    /** غذاهای مرتبط با متن کاربر برای بخش «دیتابیس اپ» پرامپت — جستجوی سبک روی پایگاه غذاها */
+    private suspend fun relatedFoods(text: String): List<Food> {
+        val stop = setOf(
+            "خوردم", "خوردن", "بخورم", "خوراکی", "چقدر", "چیه", "چیست", "برای", "کالری", "پروتئین",
+            "کربوهیدرات", "چربی", "دوست", "دارم", "ندارم", "می‌کنم", "میکنم", "امروز", "دیروز", "فردا",
+            "پیشنهاد", "سلام", "می‌خوام", "میخوام", "باشه", "لطفاً", "لطفا", "کنم", "شدم", "وزنم",
+            "ممنون", "میشه", "می‌شه", "بده", "بگو", "کارت", "خوبه", "سالم", "سلامت", "چند",
+            "صبحانه", "ناهار", "شام", "میان‌وعده", "وعده", "لیوان", "قاشق", "عدد", "گرم", "بشقاب",
+            "نصف", "بالا", "پایین", "خیلی", "کمتر", "بیشتر", "هرگز", "همیشه"
+        )
+        val tokens = text.split(' ', '،', '؟', '!', '.', ':', '؛', '\u200C')
+            .map { it.trim() }
+            .filter { it.length >= 3 && it !in stop && it.none { c -> c.isDigit() } }
+            .distinct()
+            .take(10)
+        val found = mutableListOf<Food>()
+        for (tk in tokens) {
+            if (found.size >= 8) break
+            offlineFoodSearch(tk).firstOrNull()?.let { f -> if (found.none { it.id == f.id }) found.add(f) }
+        }
+        return found
+    }
+
+    /**
+     * اجرای اکشن‌های تأییدشدهٔ مربی روی دادهٔ واقعی — نسخهٔ ۱.۱۳.۰
+     * غذا فقط از دیتابیس ثبت می‌شود؛ نام‌هایی که در دیتابیس نباشند ثبت نمی‌شوند
+     * و در خلاصه اعلام می‌شوند (بدون ساخت عدد از خود).
+     */
+    suspend fun executeCoachActions(actions: List<CoachAction>, dayId: Long): String {
+        val profile = prefs.profileFlow.first()
+        val out = mutableListOf<String>()
+        for (a in actions) {
+            when (a.type) {
+                "log_meal" -> {
+                    val mealIdx = MealType.names.indexOfFirst { a.meal?.contains(it) == true }
+                        .takeIf { it >= 0 } ?: MealType.SNACK
+                    var saved = 0
+                    val missing = mutableListOf<String>()
+                    for (item in a.items) {
+                        val food = offlineFoodSearch(item.name).firstOrNull()
+                        if (food == null) {
+                            missing.add(item.name)
+                            continue
+                        }
+                        val grams = (if (item.unit.contains("گرم")) item.qty else item.qty * food.servingGrams)
+                            .coerceIn(1.0, 3000.0)
+                        mealDao.insert(
+                            MealEntry(
+                                dayId = dayId, mealType = mealIdx, foodId = food.id, name = food.name,
+                                grams = grams, kcal = food.kcal100 * grams / 100.0,
+                                protein = food.protein100 * grams / 100.0,
+                                carb = food.carb100 * grams / 100.0,
+                                fat = food.fat100 * grams / 100.0,
+                                source = FoodSource.DATABASE
+                            )
+                        )
+                        saved++
+                    }
+                    val parts = mutableListOf<String>()
+                    if (saved > 0) parts.add("$saved قلم غذا ثبت شد")
+                    if (missing.isNotEmpty()) parts.add("در دیتابیس نبود: ${missing.joinToString("، ")}")
+                    if (parts.isNotEmpty()) out.add("🍽 ${MealType.names[mealIdx]} — ${parts.joinToString(" | ")}")
+                }
+                "log_water" -> a.ml?.takeIf { it in 1..5000 }?.let {
+                    waterDao.insert(WaterLog(dayId = dayId, ml = it))
+                    out.add("💧 $it میلی‌لیتر آب ثبت شد")
+                }
+                "log_weight" -> a.kg?.takeIf { it in 25.0..300.0 }?.let {
+                    weightDao.insert(WeightLog(dayId = dayId, weightKg = it))
+                    out.add("⚖️ وزن $it کیلوگرم ثبت شد")
+                }
+                "log_activity" -> {
+                    val minutes = a.minutes ?: 0
+                    if (minutes in 1..600) {
+                        val name = (a.name ?: "ورزش").take(40)
+                        val met = activityMet(name)
+                        exerciseDao.insert(
+                            ExerciseLog(
+                                dayId = dayId, name = name, minutes = minutes, met = met,
+                                kcal = met * (profile?.weightKg ?: 70.0) * minutes / 60.0
+                            )
+                        )
+                        out.add("🏃 $name — $minutes دقیقه ثبت شد")
+                    }
+                }
+                "set_reminder" -> {
+                    val title = (a.title ?: "یادآور").take(60)
+                    val (h, m) = parseClock(a.time)
+                    val type = when {
+                        title.contains("آب") -> 1
+                        title.contains("وزن") -> 2
+                        title.contains("میان‌وعده") -> 3
+                        else -> 0
+                    }
+                    val reminder = Reminder(type = type, title = title, hour = h, minute = m)
+                    reminderDao.insert(reminder)
+                    reminders.schedule(reminder)
+                    out.add("⏰ یادآور «$title» ساعت ${"%02d".format(h)}:${"%02d".format(m)} تنظیم شد")
+                }
+                "remember_fact" -> a.fact?.takeIf { it.isNotBlank() }?.let {
+                    addMemory("- ${it.trim().take(120)}")
+                    out.add("🧠 یادگرفتم: ${it.trim()}")
+                }
+            }
+        }
+        return if (out.isEmpty()) "ثبت شد ✅" else "ثبت شد ✅\n${out.joinToString("\n")}"
+    }
+
+    /** MET تقریبی فعالیت‌های رایج برای محاسبهٔ کالری ورزش */
+    private fun activityMet(name: String): Double {
+        val n = name.lowercase()
+        return when {
+            n.contains("پیاده") -> 3.5
+            n.contains("دوید") || n.contains("جگ") || n.contains("مارا") -> 8.0
+            n.contains("دوچرخه") -> 6.0
+            n.contains("شنا") -> 7.0
+            n.contains("طناب") -> 10.0
+            n.contains("ایروبیک") || n.contains("هوازی") || n.contains("زربیک") -> 6.0
+            n.contains("فوتبال") || n.contains("بسکتبال") || n.contains("والیبال") || n.contains("هندبال") -> 6.5
+            n.contains("وزنه") || n.contains("بدنساز") || n.contains("کشتی") -> 5.0
+            n.contains("یوگا") || n.contains("پیلاتس") || n.contains("کشش") || n.contains("مدیتیشن") -> 3.0
+            n.contains("کوه") || n.contains("طبیعت‌گردی") || n.contains("پیمودن") -> 6.0
+            else -> 4.5
+        }
+    }
+
+    /** تبدیل «16:00» یا «۴:۳۰» (با ارقام فارسی) به ساعت و دقیقه */
+    private fun parseClock(time: String?): Pair<Int, Int> {
+        val t = (time ?: "").trim()
+        var latin = ""
+        for (c in t) {
+            when (c) {
+                '۰' -> latin += '0'; '۱' -> latin += '1'; '۲' -> latin += '2'; '۳' -> latin += '3'
+                '۴' -> latin += '4'; '۵' -> latin += '5'; '۶' -> latin += '6'; '۷' -> latin += '7'
+                '۸' -> latin += '8'; '۹' -> latin += '9'
+                else -> latin += c
+            }
+        }
+        val m = Regex("(\\d{1,2})[:.](\\d{1,2})|(\\d{1,2})").find(latin)
+        return when {
+            m == null -> 8 to 0
+            m.groupValues[1].isNotEmpty() -> {
+                (m.groupValues[1].toIntOrNull()?.coerceIn(0, 23) ?: 8) to
+                    (m.groupValues[2].toIntOrNull()?.coerceIn(0, 59) ?: 0)
+            }
+            else -> (m.groupValues[3].toIntOrNull()?.coerceIn(0, 23) ?: 8) to 0
+        }
+    }
+
+    /** افزودن یک خط به حافظهٔ بلندمدت کاربر (بدون فراخوانی مدل) */
+    private suspend fun addMemory(line: String) {
+        val settings = prefs.settingsFlow.first()
+        val oldLines = settings.aiMemory.lines().filter { it.isNotBlank() }
+        val merged = (oldLines + line)
             .distinctBy { it.trim().lowercase() }
             .takeLast(12)
             .joinToString("\n")

@@ -1,5 +1,6 @@
 package ir.taghziehoshmand.app.ui.screens.ai
 
+import ir.taghziehoshmand.app.ai.CoachTurn
 import android.Manifest
 import android.content.pm.PackageManager
 import android.widget.Toast
@@ -71,6 +72,7 @@ import ir.taghziehoshmand.app.ai.FaTts
 import ir.taghziehoshmand.app.ai.OfflineSpeechModel
 import ir.taghziehoshmand.app.billing.AiAccessStatus
 import ir.taghziehoshmand.app.core.DayUtil
+import ir.taghziehoshmand.app.ai.SafetyGuard
 import ir.taghziehoshmand.app.data.model.ChatMsg
 import ir.taghziehoshmand.app.data.prefs.Settings
 import ir.taghziehoshmand.app.ui.components.AiAccessStatusPill
@@ -108,6 +110,7 @@ fun AiChatScreen(nav: NavHostController) {
     var upgradeQuotaHeadline by remember { mutableStateOf<String?>(null) }
     var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
+    var pendingTurn by remember { mutableStateOf<CoachTurn?>(null) }
     var streamingReply by remember { mutableStateOf("") }
     var busyText by remember { mutableStateOf("در حال فکر کردن…") }
     val listState = rememberLazyListState()
@@ -187,6 +190,12 @@ fun AiChatScreen(nav: NavHostController) {
         if (text.isBlank() || sending) return
         val trimmed = text.trim()
         scope.launch {
+            // فیلتر ایمنی — پیش از بررسی سهمیه: پیام حمایت‌گر بدون مصرف اعتبار (نسخهٔ ۱.۱۳.۰)
+            val guardResult = SafetyGuard.check(trimmed)
+            if (guardResult is SafetyGuard.Result.Block) {
+                container.chatDao.insert(ChatMsg(role = 1, text = guardResult.message))
+                return@launch
+            }
             val curAccess = container.billing.currentAccessStatus(today)
             if (!curAccess.canUseAi) {
                 upgradeQuotaHeadline = "⏳ دوره ۲ روزه رایگان به پایان رسید و ۲ سؤال رایگان امروز تکمیل شد؛ با ارتقا به پلاس نامحدود گفتگو کنید."
@@ -198,7 +207,7 @@ fun AiChatScreen(nav: NavHostController) {
             busyText = "در حال فکر کردن…"
             streamingReply = ""
             sending = true
-            val reply = runCatching {
+            val turn = runCatching {
                 container.ai.sendUserMessage(
                     text = trimmed,
                     dayId = today,
@@ -207,8 +216,13 @@ fun AiChatScreen(nav: NavHostController) {
             }.getOrNull()
             streamingReply = ""
             sending = false
+            val reply = turn?.reply
             if (!reply.isNullOrBlank() && !reply.startsWith("⚠️")) {
                 container.billing.consumeAiCreditIfNeeded(today)
+            }
+            // اکشن‌های نیازمند تأیید → نوار تأیید نمایش داده می‌شود (نسخهٔ ۱.۱۳.۰)
+            if (turn != null && turn.needsConfirmation && turn.actions.isNotEmpty()) {
+                pendingTurn = turn
             }
             if (speakReply && !reply.isNullOrBlank()) {
                 speaking = true
@@ -637,6 +651,56 @@ fun AiChatScreen(nav: NavHostController) {
 
         Spacer(Modifier.height(6.dp))
 
+
+        // نوار تأیید ثبت از طریق چت — اکشن‌های نیازمند تأیید مربی (نسخهٔ ۱.۱۳.۰)
+        pendingTurn?.let { t ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.primary)
+                        .clickable {
+                            pendingTurn = null
+                            scope.launch {
+                                val summary = runCatching { container.ai.executeCoachActions(t.actions, today) }
+                                    .getOrDefault("ثبت انجام نشد؛ لطفاً دوباره تلاش کنید")
+                                container.chatDao.insert(ChatMsg(role = 1, text = summary))
+                            }
+                        }
+                        .padding(vertical = 11.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "تأیید و ذخیره ✅",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable {
+                            pendingTurn = null
+                            scope.launch { container.chatDao.insert(ChatMsg(role = 1, text = "باشه، ثبت نشد 👌")) }
+                        }
+                        .padding(vertical = 11.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("لغو", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                }
+            }
+        }
 
         // نوار ورودی — دکمه‌های استاندارد ۴۸dp
         Row(
