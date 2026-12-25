@@ -145,7 +145,7 @@ object OfflineSpeechModel {
         prefs(appCtx).edit().remove(KEY_DOWNLOAD_ID).apply()
 
         val request = DownloadManager.Request(Uri.parse(MODEL_URL)).apply {
-            setTitle("مدل گفتار آفلاین فارسی — تغذیه هوشمند")
+            setTitle("مدل گفتار آفلاین فارسی — کالرو")
             setDescription("دانلود یک‌بارهٔ موتور تشخیص گفتار روی دستگاه")
             setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             setDestinationInExternalFilesDir(appCtx, null, "$MODEL_NAME.zip")

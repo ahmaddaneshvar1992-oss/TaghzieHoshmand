@@ -176,7 +176,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val body = when {
             isWater -> "یک لیوان آب بنوشید و در اپ ثبت کنید 💧"
             isWeight -> "زمان سنجش وزن است؛ با آرامش خودتان را وزن و ثبت کنید تا پیشرفت واقعی‌تان مشخص بماند ⚖️"
-            else -> "یادآوری تغذیه هوشمند؛ مراقب تعادل و سلامت امروزت باش ✨"
+            else -> "یادآوری کالرو؛ مراقب تعادل و سلامت امروزت باش ✨"
         }
         val notifId = (System.currentTimeMillis() and 0x7fffffff).toInt()
         val navTarget = when {
@@ -197,7 +197,7 @@ class ReminderReceiver : BroadcastReceiver() {
         )
         val builder = NotificationCompat.Builder(context, TaghzieApp.CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_logo)
-            .setContentTitle(r.title.ifBlank { "تغذیه هوشمند" })
+            .setContentTitle(r.title.ifBlank { "کالرو" })
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(contentIntent)
@@ -333,7 +333,7 @@ class PeriodicReminderReceiver : BroadcastReceiver() {
                 val nm = context.getSystemService<NotificationManager>()
                 val notif = NotificationCompat.Builder(context, TaghzieApp.CHANNEL_REMINDERS)
                     .setSmallIcon(R.drawable.ic_logo)
-                    .setContentTitle("یادآور تغذیه هوشمند ⏰")
+                    .setContentTitle("یادآور کالرو ⏰")
                     .setContentText("دو ساعت گذشته است؛ غذا، آب یا ورزش امروز را ثبت کنید 💧")
                     .setAutoCancel(true)
                     .setContentIntent(tapPi)

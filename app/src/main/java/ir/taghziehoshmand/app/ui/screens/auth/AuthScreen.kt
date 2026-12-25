@@ -99,7 +99,7 @@ fun AuthScreen(
         )
         val info = androidx.biometric.BiometricPrompt.PromptInfo.Builder()
             .setTitle("ورود با اثر انگشت")
-            .setSubtitle("برای باز کردن «تغذیه هوشمند» انگشت خود را روی حسگر بگذارید")
+            .setSubtitle("برای باز کردن «کالرو» انگشت خود را روی حسگر بگذارید")
             .setNegativeButtonText("استفاده از رمز")
             .build()
         prompt.authenticate(info)
@@ -126,7 +126,7 @@ fun AuthScreen(
                     ) {
                         Image(
                             painter = painterResource(R.drawable.app_brand_logo),
-                            contentDescription = "لوگوی تغذیه هوشمند",
+                            contentDescription = "لوگوی کالرو",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -134,7 +134,7 @@ fun AuthScreen(
                         )
                     }
                     Spacer(Modifier.height(14.dp))
-                    Text("تغذیه هوشمند", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    Text("کالرو", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                     Text(
                         "مشاور تغذیه و کالری‌شماری شخصی شما",
                         color = Color(0xFF9DB2C4),

@@ -173,7 +173,7 @@ fun PhoneRegistrationScreen(
                     ) {
                         Image(
                             painter = painterResource(R.drawable.app_brand_logo),
-                            contentDescription = "لوگوی تغذیه هوشمند",
+                            contentDescription = "لوگوی کالرو",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -182,7 +182,7 @@ fun PhoneRegistrationScreen(
                     }
                     Spacer(Modifier.height(18.dp))
                     Text(
-                        text = "خوش آمدید به تغذیه هوشمند",
+                        text = "خوش آمدید به کالرو",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.ExtraBold,
                         color = Color.White,

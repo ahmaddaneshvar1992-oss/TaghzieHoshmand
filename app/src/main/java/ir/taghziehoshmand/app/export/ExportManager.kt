@@ -148,7 +148,7 @@ class ExportManager(
         val file = File(exportsDir, "taghzie_report_${from}_${to}.pdf")
         val ok = PdfExporter().export(
             file,
-            title = "گزارش تغذیه هوشمند",
+            title = "گزارش کالرو",
             subtitle = titleDate(from, to),
             summaryLines = summary,
             tables = tables

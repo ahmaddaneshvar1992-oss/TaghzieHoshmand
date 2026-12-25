@@ -231,7 +231,7 @@ fun BodyProfileScreen(nav: NavHostController) {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            name.ifBlank { profile?.name ?: "کاربر تغذیه هوشمند" },
+                            name.ifBlank { profile?.name ?: "کاربر کالرو" },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,

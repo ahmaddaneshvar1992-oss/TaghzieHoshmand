@@ -227,7 +227,7 @@ fun BazaarPremiumCard(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = if (isPremium) "نسخه ویژه فعال است 👑" else "تغذیه هوشمند پلاس 👑",
+                        text = if (isPremium) "نسخه ویژه فعال است 👑" else "کالرو پلاس 👑",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = if (isPremium) {
@@ -556,7 +556,7 @@ fun DashboardBazaarBanner(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    "نسخه ویژه تغذیه هوشمند 👑",
+                    "نسخه ویژه کالرو 👑",
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.5.sp,
                     color = MaterialTheme.colorScheme.onSurface,

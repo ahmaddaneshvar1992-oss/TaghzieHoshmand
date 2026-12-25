@@ -118,7 +118,7 @@ class PdfExporter {
         val footer = TextPaint().apply {
             color = grayText; textSize = 9f; isAntiAlias = true; textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("تغذیه هوشمند — صفحه ${toFa(pageNo)}", pageW / 2, pageH - 18f, footer)
+        canvas.drawText("کالرو — صفحه ${toFa(pageNo)}", pageW / 2, pageH - 18f, footer)
 
         doc.finishPage(page)
         return try {

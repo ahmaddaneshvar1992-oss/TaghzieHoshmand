@@ -96,7 +96,7 @@ class HomeWidgetProvider : AppWidgetProvider() {
                 setImageViewBitmap(R.id.widget_kcal_ring, ringBitmap(context, kcalPct / 100.0, RING_KCAL_COLOR))
                 setTextViewText(R.id.widget_water_ring_text, "${Fa.num(waterPct)}٪")
                 setTextViewText(R.id.widget_kcal_ring_text, "${Fa.num(kcalPct)}٪")
-                setTextViewText(R.id.widget_title, "تغذیه هوشمند")
+                setTextViewText(R.id.widget_title, "کالرو")
                 setTextViewText(
                     R.id.widget_water,
                     if (canLog) "آب: ${Fa.num(water)} از ${Fa.num(waterGoal)} میلی‌لیتر"

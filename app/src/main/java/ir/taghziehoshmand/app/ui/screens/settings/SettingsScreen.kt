@@ -646,7 +646,7 @@ fun SettingsScreen(nav: NavHostController) {
             // درباره
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Column(Modifier.padding(14.dp)) {
-                    Text("درباره «تغذیه هوشمند»", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("درباره «کالرو»", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(6.dp))
                     Text("نسخه ${Fa.num(ir.taghziehoshmand.app.BuildConfig.VERSION_NAME)} — کاملاً فارسی با هوش مصنوعی متنی GLM-4.7-Flash، چت هوشمند، ثبت صوتی و بارکد غذا، موتور گفتار و پایگاه دانش آفلاین، یادآور هوشمند وعده و آب، گزارش PDF و Excel پزشکی.", style = MaterialTheme.typography.bodySmall)
                 }

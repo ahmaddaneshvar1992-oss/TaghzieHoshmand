@@ -203,8 +203,8 @@ fun launchSupportEmail(
     message: String = "",
     onFallbackCopied: () -> Unit = {}
 ) {
-    val cleanName = userName.ifBlank { "کاربر تغذیه هوشمند" }
-    val subject = "[تغذیه هوشمند] $topic"
+    val cleanName = userName.ifBlank { "کاربر کالرو" }
+    val subject = "[کالرو] $topic"
     val body = buildString {
         if (message.isNotBlank()) {
             appendLine(message.trim())

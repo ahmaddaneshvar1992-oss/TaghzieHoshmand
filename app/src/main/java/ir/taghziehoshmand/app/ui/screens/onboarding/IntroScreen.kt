@@ -145,7 +145,7 @@ fun IntroScreen(
                     ) {
                         Image(
                             painter = painterResource(R.drawable.app_brand_logo),
-                            contentDescription = "لوگوی تغذیه هوشمند",
+                            contentDescription = "لوگوی کالرو",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -156,7 +156,7 @@ fun IntroScreen(
                     Spacer(Modifier.height(28.dp))
 
                     Text(
-                        "تغذیه هوشمند",
+                        "کالرو",
                         style = MaterialTheme.typography.displaySmall,
                         fontWeight = FontWeight.ExtraBold,
                         color = Color.White,

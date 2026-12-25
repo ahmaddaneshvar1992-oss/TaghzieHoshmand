@@ -17,7 +17,7 @@ object OpenFoodFacts {
         return try {
             val raw = AiHttp.get(
                 "https://world.openfoodfacts.org/api/v2/product/$barcode.json",
-                headers = mapOf("User-Agent" to "TaghzieHoshmand/1.0 (Android)")
+                headers = mapOf("User-Agent" to "Calro/1.0 (Android)")
             )
             val root = json.parseToJsonElement(raw).jsonObject
             val status = root["status"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
