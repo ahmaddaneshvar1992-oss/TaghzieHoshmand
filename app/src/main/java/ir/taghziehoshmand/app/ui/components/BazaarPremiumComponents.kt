@@ -102,7 +102,7 @@ fun BazaarPremiumCard(
     val connStatus by billing.connectionStatus.collectAsState()
     var busy by remember { mutableStateOf(false) }
     val plans = BillingManager.SUBSCRIPTION_PLANS
-    var selectedPlan by remember { mutableStateOf(plans[1]) } // پیش‌فرض: اشتراک ۳ ماهه محبوب‌ترین
+    var selectedPlan by remember { mutableStateOf(plans[1]) } // پیش‌فرض: اشتراک ۶ ماهه محبوب‌ترین
 
     val perks = remember {
         listOf(
@@ -149,9 +149,9 @@ fun BazaarPremiumCard(
                     AccessTier.FREE_TRIAL ->
                         "🎁 تست رایگان ۲ روزه فعال است • ${Fa.num(access.trialDaysRemaining)} روز باقی‌مانده"
                     AccessTier.DAILY_FREE ->
-                        "⚡ دوره ۲ روزه به پایان رسید • سهمیه امروز: ${Fa.num(access.dailyRemaining)} از ${Fa.num(access.dailyLimit)} اسکن/سؤال رایگان"
+                        "⚡ موتور آفلاین رایگان و نامحدود فعال است • پاسخ آنلاین GLM با اشتراک پلاس"
                     AccessTier.QUOTA_EXCEEDED ->
-                        "⏳ ۲ اسکن/سؤال رایگان امروز استفاده شد — با ارتقا نامحدود شوید!"
+                        "🔒 پاسخ آنلاین GLM ویژهٔ اعضای پلاس است — موتور آفلاین رایگان و نامحدود است!"
                     AccessTier.PREMIUM -> ""
                 }
                 if (badgeText.isNotBlank()) {
@@ -242,7 +242,7 @@ fun BazaarPremiumCard(
                         text = if (isPremium) {
                             "تمامی امکانات پلاس از طریق کافه‌بازار برای شما باز است."
                         } else {
-                            "۲ روز تست نامحدود + روزی ۲ اسکن رایگان • پلن‌های اشتراک با ۵۰٪ تخفیف (تومان)"
+                            "۲ روز تست آنلاین نامحدود + موتور آفلاین همیشه رایگان • پلن‌ها با تا ۵۰٪ تخفیف (تومان)"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (isPremium) {
@@ -466,8 +466,8 @@ fun AiAccessStatusPill(
     val label = when (status.tier) {
         AccessTier.PREMIUM -> "👑 نسخه پلاس کافه‌بازار فعال (نامحدود)"
         AccessTier.FREE_TRIAL -> "🎁 تست رایگان: ${Fa.num(status.trialDaysRemaining)} روز مانده • ارتقا به پلاس"
-        AccessTier.DAILY_FREE -> "⚡ سهمیه رایگان امروز: ${Fa.num(status.dailyRemaining)} از ${Fa.num(status.dailyLimit)} • ارتقا"
-        AccessTier.QUOTA_EXCEEDED -> "🔒 سهمیه رایگان امروز تمام شد • خرید از کافه‌بازار"
+        AccessTier.DAILY_FREE -> "⚡ آفلاین رایگان و نامحدود • آنلاین ویژهٔ پلاس • ارتقا"
+        AccessTier.QUOTA_EXCEEDED -> "🔒 آنلاین فقط با اشتراک پلاس • آفلاین رایگان • ارتقا"
     }
     val bg = when (status.tier) {
         AccessTier.PREMIUM -> Emerald.copy(alpha = 0.2f)
@@ -516,7 +516,7 @@ fun DashboardBazaarBanner(
 
     val subtitle = when {
         access.isInFreeTrial ->
-            "🎁 تست رایگان ${Fa.num(access.trialDaysRemaining)} روز مانده • اشتراک با ۵۰٪ تخفیف از ۲۵۰٬۰۰۰ تومان"
+            "🎁 تست رایگان ${Fa.num(access.trialDaysRemaining)} روز مانده • اشتراک با تا ۵۰٪ تخفیف از ۲۵۰٬۰۰۰ تومان"
         access.isTrialExpired ->
             "🔒 دوره ۲ روزه تمام شد • برای ثبت غذا و آب اشتراک تهیه کنید"
         else -> ""
@@ -823,7 +823,7 @@ fun NewUserDiscountBanner(
                 }
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    "۱ ماهه ۲۵۰٬۰۰۰ • ۳ ماهه ۴۰۰٬۰۰۰ • ۱ ساله ۸۰۰٬۰۰۰ تومان",
+                    "۱ ماهه ۲۵۰٬۰۰۰ • ۶ ماهه ۴۰۰٬۰۰۰ • ۱ ساله ۵۱۰٬۰۰۰ تومان",
                     color = Color.White.copy(alpha = 0.86f),
                     fontSize = 10.5.sp,
                     maxLines = 1,

@@ -108,6 +108,7 @@ fun AiChatScreen(nav: NavHostController) {
     val access by container.billing.accessStatusFlow(today).collectAsState(initial = AiAccessStatus())
     var showUpgradeSheet by remember { mutableStateOf(false) }
     var upgradeQuotaHeadline by remember { mutableStateOf<String?>(null) }
+    val LOCK_NOTE_TOGGLE = "🔒 پاسخ آنلاین GLM ویژهٔ اعضای کالرو پلاس است؛ موتور آفلاین همیشه رایگان و نامحدود است."
     var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var pendingTurn by remember { mutableStateOf<CoachTurn?>(null) }
@@ -120,19 +121,29 @@ fun AiChatScreen(nav: NavHostController) {
     var speakingMsgId by remember { mutableStateOf<Long?>(null) }
     var speaking by remember { mutableStateOf(false) }
 
+    val onlineLocked = access?.hasOnlineAi == false && !settings.ai.isCustom
     val aiModeText = when {
         settings.aiConsent != "online" -> "🧠 حالت آفلاین همیشه فعال (لمس برای آنلاین)"
-        isOnline -> "🟢 GLM-4.7-Flash (متنی رایگان) + آفلاین (لمس برای تغییر)"
+        onlineLocked -> "🔒 آنلاین ویژهٔ پلاس — پاسخ با موتور آفلاین رایگان (لمس برای ارتقا)"
+        isOnline -> "🟢 GLM-4.7-Flash + آفلاین (لمس برای تغییر)"
         else -> "📶 اینترنت قطع — هوش مصنوعی آفلاین فعال"
     }
     val aiModeColor = when {
         settings.aiConsent != "online" || !isOnline -> Color(0xFF9DB2C4)
+        onlineLocked -> Color(0xFFF5A623)
         else -> Green
     }
 
     if (settings.aiConsent.isBlank()) {
         ConsentCard(
-            onOnline = { scope.launch { container.prefs.setAiConsent("online") } },
+            onOnline = {
+                if (access?.hasOnlineAi == false && !settings.ai.isCustom) {
+                    upgradeQuotaHeadline = LOCK_NOTE_TOGGLE
+                    showUpgradeSheet = true
+                } else {
+                    scope.launch { container.prefs.setAiConsent("online") }
+                }
+            },
             onOffline = { scope.launch { container.prefs.setAiConsent("offline") } }
         )
         return
@@ -196,12 +207,7 @@ fun AiChatScreen(nav: NavHostController) {
                 container.chatDao.insert(ChatMsg(role = 1, text = guardResult.message))
                 return@launch
             }
-            val curAccess = container.billing.currentAccessStatus(today)
-            if (!curAccess.canUseAi) {
-                upgradeQuotaHeadline = "⏳ دوره ۲ روزه رایگان به پایان رسید و ۲ سؤال رایگان امروز تکمیل شد؛ با ارتقا به پلاس نامحدود گفتگو کنید."
-                showUpgradeSheet = true
-                return@launch
-            }
+            // نسخهٔ ۱.۱۳.۲: سهمیهٔ روزانه حذف شد — موتور آفلاین برای همه نامحدود؛ آنلاین فقط پلاس (قفل در AiEngine)
             if (input.trim() == trimmed) input = ""
             FaTts.stop()
             busyText = "در حال فکر کردن…"
@@ -218,7 +224,7 @@ fun AiChatScreen(nav: NavHostController) {
             sending = false
             val reply = turn?.reply
             if (!reply.isNullOrBlank() && !reply.startsWith("⚠️")) {
-                container.billing.consumeAiCreditIfNeeded(today)
+                // مصرف سهمیه حذف شد (۱.۱۳.۲) — آنلاین فقط با اشتراک، آفلاین نامحدود
             }
             // اکشن‌های نیازمند تأیید → نوار تأیید نمایش داده می‌شود (نسخهٔ ۱.۱۳.۰)
             if (turn != null && turn.needsConfirmation && turn.actions.isNotEmpty()) {
@@ -234,12 +240,7 @@ fun AiChatScreen(nav: NavHostController) {
     fun runWeeklyAnalysis() {
         if (sending) return
         scope.launch {
-            val curAccess = container.billing.currentAccessStatus(today)
-            if (!curAccess.canUseAi) {
-                upgradeQuotaHeadline = "⏳ سهمیه رایگان امروز تکمیل شد؛ برای دریافت تحلیل‌های نامحدود هفتگی نسخه پلاس را فعال کنید."
-                showUpgradeSheet = true
-                return@launch
-            }
+            // نسخهٔ ۱.۱۳.۲: تحلیل هفته برای همه باز است — آنلاین فقط پلاس (قفل در AiEngine)
             FaTts.stop()
             busyText = "در حال تحلیل هفته 📊…"
             streamingReply = ""
@@ -252,7 +253,7 @@ fun AiChatScreen(nav: NavHostController) {
             streamingReply = ""
             sending = false
             if (!reply.isNullOrBlank() && !reply.startsWith("⚠️")) {
-                container.billing.consumeAiCreditIfNeeded(today)
+                // مصرف سهمیه حذف شد (۱.۱۳.۲) — آنلاین فقط با اشتراک، آفلاین نامحدود
             }
             if (!reply.isNullOrBlank()) {
                 speaking = true
@@ -414,13 +415,18 @@ fun AiChatScreen(nav: NavHostController) {
                         .border(1.dp, aiModeColor.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                         .clickable {
                             val next = if (settings.aiConsent == "online") "offline" else "online"
-                            scope.launch {
-                                container.prefs.setAiConsent(next)
-                                Toast.makeText(
-                                    context,
-                                    if (next == "online") "حالت GLM-4.7-Flash متنی + آفلاین خودکار فعال شد" else "حالت کاملاً آفلاین فعال شد",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                            if (next == "online" && access?.hasOnlineAi == false && !settings.ai.isCustom) {
+                                upgradeQuotaHeadline = LOCK_NOTE_TOGGLE
+                                showUpgradeSheet = true
+                            } else {
+                                scope.launch {
+                                    container.prefs.setAiConsent(next)
+                                    Toast.makeText(
+                                        context,
+                                        if (next == "online") "حالت GLM-4.7-Flash متنی + آفلاین خودکار فعال شد" else "حالت کاملاً آفلاین فعال شد",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                             }
                         }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -454,7 +460,7 @@ fun AiChatScreen(nav: NavHostController) {
                         Text("سلام ${profile?.name ?: ""}! 👋", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "مشاور تغذیه هوشمند شما هستم — حتی بدون اینترنت هم با موتور آفلاین پیشرفته همراهتان هستم:\n• 📋 گزارش واقعی امروز: «امروز چی خوردم؟»\n• 🧮 محاسبه چندغذایی: «۲۰۰ گرم برنج و ۱۵۰ گرم مرغ چند کالری داره؟»\n• ⚖️ مقایسه غذاها: «برنج یا ماکارونی؟»\n• 🏆 فهرست هوشمند: «غذاهای پرپروتئین» یا «شام سبک»\n• 🏃 کالری‌سوزی ورزش بر اساس وزن شما\n• 🩺 راهنمای دیابت، کبد چرب، استاپ وزنی، کم‌خونی، تیروئید و فستینگ",
+                            "مشاور تغذیه هوشمند شما هستم — موتور آفلاین همیشه رایگان و نامحدود است؛ پاسخ آنلاین GLM با اشتراک کالرو پلاس فعال می‌شود:\n• 📋 گزارش واقعی امروز: «امروز چی خوردم؟»\n• 🧮 محاسبه چندغذایی: «۲۰۰ گرم برنج و ۱۵۰ گرم مرغ چند کالری داره؟»\n• ⚖️ مقایسه غذاها: «برنج یا ماکارونی؟»\n• 🏆 فهرست هوشمند: «غذاهای پرپروتئین» یا «شام سبک»\n• 🏃 کالری‌سوزی ورزش بر اساس وزن شما\n• 🩺 راهنمای دیابت، کبد چرب، استاپ وزنی، کم‌خونی، تیروئید و فستینگ",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

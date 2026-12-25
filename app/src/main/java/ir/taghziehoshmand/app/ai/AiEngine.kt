@@ -95,7 +95,9 @@ class AiEngine(
     private val stepDao: ir.taghziehoshmand.app.data.db.StepDao,
     private val reminderDao: ir.taghziehoshmand.app.data.db.ReminderDao,
     private val reminders: ir.taghziehoshmand.app.service.ReminderScheduler,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    /** قفل آنلاین: کلید پیش‌فرض GLM فقط با اشتراک فعال/دورهٔ تست — سرور سفارشی کاربر مستقل است (۱.۱۳.۲) */
+    private val onlineAiUnlocked: suspend () -> Boolean = { true }
 ) {
 
     val gemini: GeminiAiService by lazy { GeminiAiService() }
@@ -335,7 +337,7 @@ class AiEngine(
      */
     suspend fun parseVoiceFoods(text: String): VoiceParseResult {
         val settings = prefs.settingsFlow.first()
-        if (settings.aiConsent != "offline" && connectivity.now()) {
+        if (settings.aiConsent != "offline" && connectivity.now() && (hasCustomEndpoint(settings) || onlineAiUnlocked())) {
             val cloudItems = try {
                 when {
                     hasCustomEndpoint(settings) -> {
@@ -412,6 +414,9 @@ class AiEngine(
                 )
                 "✅ اتصال سرویس سفارشی برقرار است (${settings.ai.model}) — پاسخ: ${reply.take(40)}"
             } else {
+                if (!onlineAiUnlocked()) {
+                    return "🔒 پاسخ آنلاین GLM ویژهٔ اعضای کالرو پلاس است — اشتراک را از کافه‌بازار تهیه کنید"
+                }
                 val reply = glmTextChat(
                     settings = settings,
                     messages = listOf(AiMsg("user", "سلام — لطفاً فقط یک کلمه بنویس: آماده")),
@@ -437,6 +442,9 @@ class AiEngine(
             Result.success(expert.reply("وضعیت امروز", snap).lines().take(3).joinToString("\n"))
         }
         if (settings.aiConsent == "offline" || !connectivity.now()) {
+            return offlineTip()
+        }
+        if (!hasCustomEndpoint(settings) && !onlineAiUnlocked()) {
             return offlineTip()
         }
         if (!hasCustomEndpoint(settings) && effectiveGlmKey().isBlank()) {
@@ -517,6 +525,9 @@ class AiEngine(
             !hasCloudAccess ->
                 CoachTurn(offlineReply(text, snap) + "\n\n🔑 کلید رایگان GLM-4.7-Flash (ZAI_API_KEY) هنوز تنظیم نشده؛ پاسخ از هوش مصنوعی داخلی داده شد")
 
+            !hasCustomEndpoint(settings) && !onlineAiUnlocked() ->
+                CoachTurn(offlineReply(text, snap) + "\n\n🔒 پاسخ آنلاین GLM ویژهٔ اعضای کالرو پلاس است — این پاسخ رایگان با موتور آفلاین داده شد")
+
             else -> try {
                 coachViaCloud(text, snap, settings)
             } catch (e: CancellationException) {
@@ -530,7 +541,7 @@ class AiEngine(
         // هشدار مشورت پزشک برای شرایط پزشکی حساس (نسخهٔ ۱.۱۳.۰)
         val finalReply = if (guard is SafetyGuard.Result.AddNote) turn.reply + "\n\n" + guard.note else turn.reply
         chatDao.insert(ChatMsg(role = 1, text = finalReply))
-        if (netUp && onlineAllowed && hasCloudAccess && !finalReply.startsWith("⚠️")) {
+        if (netUp && onlineAllowed && hasCloudAccess && (hasCustomEndpoint(settings) || onlineAiUnlocked()) && !finalReply.startsWith("⚠️")) {
             scope.launch { runCatching { maybeExtractMemory(text, finalReply) } }
         }
         return turn.copy(reply = finalReply)
@@ -566,7 +577,7 @@ class AiEngine(
             val question = "این آمار را مثل یک متخصص تغذیه تحلیل کن: نقاط قوت، نقاط ضعف و حداکثر سه توصیهٔ عملی و ساده بده."
             val hasCloudAccess = hasCustomEndpoint(settings) || effectiveGlmKey().isNotBlank()
             when {
-                settings.aiConsent == "online" && connectivity.now() && hasCloudAccess -> try {
+                settings.aiConsent == "online" && connectivity.now() && hasCloudAccess && (hasCustomEndpoint(settings) || onlineAiUnlocked()) -> try {
                     val sys = dynamicSystemPrompt(settings)
                     val userPrompt = Prompts.userContext(OfflineContext.summary(snap)) + "\n\n" + report.statsText + "\n\n" + question
                     val messages = listOf(AiMsg("system", sys), AiMsg("user", userPrompt))
@@ -595,7 +606,11 @@ class AiEngine(
                     Log.e(ENGINE_TAG, "weeklyAnalysisMessage cloud error", e)
                     "⚠️ ${friendlyError(e)}\n\n${report.fallback}"
                 }
-                else -> report.fallback
+                else -> if (settings.aiConsent == "online" && connectivity.now() && hasCloudAccess && !hasCustomEndpoint(settings) && !onlineAiUnlocked()) {
+                    report.fallback + "\n\n🔒 تحلیل آنلاین GLM ویژهٔ اعضای کالرو پلاس است — این گزارش با موتور آفلاین ساخته شد"
+                } else {
+                    report.fallback
+                }
             }
         }
         chatDao.insert(ChatMsg(role = 1, text = reply))

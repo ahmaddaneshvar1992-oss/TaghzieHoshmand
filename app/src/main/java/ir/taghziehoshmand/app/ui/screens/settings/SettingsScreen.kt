@@ -380,11 +380,11 @@ fun SettingsScreen(nav: NavHostController) {
             Spacer(Modifier.height(16.dp))
 
             // هوش مصنوعی — متصل مستقیم به GLM-4.7-Flash (متنی) + آفلاین هوشمند
-            SectionTitle("هوش مصنوعی (GLM رایگان + آفلاین)")
+            SectionTitle("هوش مصنوعی (آفلاین رایگان + آنلاین پلاس)")
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(14.dp)) {
                     Text(
-                        "چت، تحلیل هفتگی و پردازش گفتار با مدل متنی رایگان GLM-4.7-Flash انجام می‌شود. در صورت قطع اینترنت یا نبود کلید، پایگاه دانش داخلی فعال می‌شود.",
+                        "موتور آفلاین برای همه رایگان و نامحدود است؛ پاسخ آنلاین GLM-4.7-Flash ویژهٔ اعضای کالرو پلاس (یا دورهٔ تست ۲ روزه) است. سرور سفارشی با کلید خودتان مستقل از اشتراک کار می‌کند.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
