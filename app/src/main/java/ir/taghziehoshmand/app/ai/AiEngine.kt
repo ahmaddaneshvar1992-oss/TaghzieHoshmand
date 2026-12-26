@@ -857,9 +857,19 @@ class AiEngine(
                         else -> 0
                     }
                     val reminder = Reminder(type = type, title = title, hour = h, minute = m)
-                    reminderDao.insert(reminder)
-                    reminders.schedule(reminder)
-                    out.add("⏰ یادآور «$title» ساعت ${"%02d".format(h)}:${"%02d".format(m)} تنظیم شد")
+                    // نسخهٔ ۱.۱۳.۶: اگر یادآور فعال دیگری با همان عنوان و ساعت وجود دارد، دوباره ثبت نمی‌شود
+                    val exists = runCatching {
+                        reminderDao.enabled().any {
+                            it.title.trim() == title.trim() && it.hour == h && it.minute == m && it.type == type
+                        }
+                    }.getOrDefault(false)
+                    if (exists) {
+                        out.add("⏰ یادآور «$title» از قبل ساعت ${"%02d".format(h)}:${"%02d".format(m)} فعال است")
+                    } else {
+                        reminderDao.insert(reminder)
+                        reminders.schedule(reminder)
+                        out.add("⏰ یادآور «$title» ساعت ${"%02d".format(h)}:${"%02d".format(m)} تنظیم شد")
+                    }
                 }
                 "remember_fact" -> a.fact?.takeIf { it.isNotBlank() }?.let {
                     addMemory("- ${it.trim().take(120)}")

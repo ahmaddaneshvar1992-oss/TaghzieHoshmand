@@ -236,14 +236,15 @@ fun DashboardScreen(nav: NavHostController) {
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
+                        // نسخهٔ ۱.۱۳.۶: اسم کامل نمایش داده شود — تا دو خط (قبلاً «معصو…» کوتاه می‌شد)
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         "امروز هم به هدفت نزدیک‌تر شو! • ${JalaliDate.full(DayUtil.date(today))}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

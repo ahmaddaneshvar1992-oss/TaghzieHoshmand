@@ -156,17 +156,38 @@ class ReminderReceiver : BroadcastReceiver() {
         )
 
         if (mealSlot != null) {
+            // نسخهٔ ۱.۱۳.۶ — رفع نوتیفیکیشن تکراری صبحانه/ناهار/شام: با روشن‌بودن «یادآور هوشمند
+            // وعده» در تنظیمات، یادآور دیتابیسیِ همان وعده‌ها بی‌صدا رد می‌شود تا فقط یک
+            // نوتیفیکیشن بیاید (قبلاً «وقت صبحانه» ساعت ۸ + یادآور هوشمند ~۸:۳۰ دو نوتیف مستقل
+            // می‌فرستادند). یادآورهای سحری/افطاری مستقل از این قاعده می‌مانند.
+            val smartOwnsMeals = settings?.smartMealReminder == true &&
+                mealSlot in listOf(MealSlot.BREAKFAST, MealSlot.LUNCH, MealSlot.SNACK, MealSlot.DINNER)
+            val mealType = when (mealSlot) {
+                MealSlot.BREAKFAST -> 0
+                MealSlot.LUNCH -> 1
+                MealSlot.SNACK -> 3
+                MealSlot.DINNER -> 2
+                MealSlot.SUHOOR -> 10
+                MealSlot.IFTAR -> 11
+            }
+            if (smartOwnsMeals) return
+            // اگر همان وعده امروز ثبت شده، یادآوریِ ثبتِ تکراری معنی ندارد
+            val logged = runCatching {
+                container.mealDao.between(DayUtil.today(), DayUtil.today()).any { it.mealType == mealType }
+            }.getOrDefault(false)
+            if (logged) return
             val content = MealMotivationMessages.buildForContext(
                 context = context,
                 slot = mealSlot,
                 customTitle = r.title,
                 variantSeed = LocalDate.now().dayOfYear + r.id.toInt()
             )
-            val notifId = (System.currentTimeMillis() and 0x7fffffff).toInt()
+            // شناسهٔ پایدار نوتیف (هم‌راستا با مسیر یادآور هوشمند ۸۸۳۱۰۰) — در صورت هم‌زمانیِ
+            // دو مسیر، نوتیف دوم جایگزین اولی می‌شود به‌جای اینکه جداگانه بچیند
             MealMotivationMessages.showMealNotification(
                 context = context,
                 content = content,
-                notifId = notifId
+                notifId = 883100 + mealType
             )
             return
         }
