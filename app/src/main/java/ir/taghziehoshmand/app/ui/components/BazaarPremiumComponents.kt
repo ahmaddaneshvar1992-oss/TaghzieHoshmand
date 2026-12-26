@@ -242,7 +242,7 @@ fun BazaarPremiumCard(
                         text = if (isPremium) {
                             "تمامی امکانات پلاس از طریق کافه‌بازار برای شما باز است."
                         } else {
-                            "۲ روز تست آنلاین نامحدود + موتور آفلاین همیشه رایگان • پلن‌ها با تا ۵۰٪ تخفیف (تومان)"
+                            "۲ روز تست آنلاین نامحدود + موتور آفلاین همیشه رایگان • پلن‌ها با تا ۶۳٪ تخفیف (تومان)"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (isPremium) {
@@ -516,7 +516,7 @@ fun DashboardBazaarBanner(
 
     val subtitle = when {
         access.isInFreeTrial ->
-            "🎁 تست رایگان ${Fa.num(access.trialDaysRemaining)} روز مانده • اشتراک با تا ۵۰٪ تخفیف از ۲۵۰٬۰۰۰ تومان"
+            "🎁 تست رایگان ${Fa.num(access.trialDaysRemaining)} روز مانده • اشتراک با تا ۶۳٪ تخفیف از ۲۵۰٬۰۰۰ تومان"
         access.isTrialExpired ->
             "🔒 دوره ۲ روزه تمام شد • برای ثبت غذا و آب اشتراک تهیه کنید"
         else -> ""
@@ -823,7 +823,7 @@ fun NewUserDiscountBanner(
                 }
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    "۱ ماهه ۲۵۰٬۰۰۰ • ۶ ماهه ۴۰۰٬۰۰۰ • ۱ ساله ۵۱۰٬۰۰۰ تومان",
+                    "۱ ماهه ۲۵۰٬۰۰۰ • ۶ ماهه ۴۰۰٬۰۰۰ • ۱ ساله ۵۵۰٬۰۰۰ تومان",
                     color = Color.White.copy(alpha = 0.86f),
                     fontSize = 10.5.sp,
                     maxLines = 1,

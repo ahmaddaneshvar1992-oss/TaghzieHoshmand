@@ -2,10 +2,11 @@
 
 اپلیکیشن حرفه‌ای مدیریت وزن، کالری‌شماری و مشاور تغذیه هوشمند، **کاملاً فارسی و راست‌به‌چپ**، با طراحی مدرن بر اساس تصاویر مرجع (هدر سرمه‌ای منحنی، حلقه پیشرفت فیروزه‌ای، کارت‌های سفید گرد و نوار ناوبری شناور).
 
-## 📥 دانلود و نصب — نسخهٔ ۱.۱۲.۰
+## 📥 دانلود و نصب — نسخهٔ ۱.۱۳.۳
 
 - **همهٔ نسخه‌ها:** صفحهٔ [Releases](https://github.com/ahmaddaneshvar1992-oss/TaghzieHoshmand/releases)
-- **فایل نصب نسخهٔ فعلی (universal — همهٔ گوشی‌ها):** [Calro-v1.13.1-universal.apk](https://github.com/ahmaddaneshvar1992-oss/TaghzieHoshmand/releases/download/v1.13.1/Calro-v1.13.1-universal.apk)
+- **فایل نصب نسخهٔ فعلی (universal — همهٔ گوشی‌ها):** [Calro-v1.13.3-universal.apk](https://github.com/ahmaddaneshvar1992-oss/TaghzieHoshmand/releases/download/v1.13.3/Calro-v1.13.3-universal.apk)
+- **نسخهٔ سبک برای کافه‌بازار (حجم کمتر):** [Calro-v1.13.3-arm64-v8a.apk](https://github.com/ahmaddaneshvar1992-oss/TaghzieHoshmand/releases/download/v1.13.3/Calro-v1.13.3-arm64-v8a.apk) برای گوشی‌های جدید ۶۴بیتی و [Calro-v1.13.3-armeabi-v7a.apk](https://github.com/ahmaddaneshvar1992-oss/TaghzieHoshmand/releases/download/v1.13.3/Calro-v1.13.3-armeabi-v7a.apk) برای گوشی‌های قدیمی ۳۲بیتی — در پیشخوان کافه‌بازار هر دو (یا فقط arm64) را کنار universal آپلود کنید
 
 **نصب:** فایل APK را دانلود و باز کنید (در صورت پرسش، اجازهٔ «نصب از این منبع» را بدهید). مینیمم اندروید ۸. هوش مصنوعی آفلاین **از همان نصب اول و همیشه رایگان** است؛ پاسخ آنلاین GLM ویژهٔ اعضای کالرو پلاس است (دورهٔ تست ۲ روزه شامل آنلاین).
 

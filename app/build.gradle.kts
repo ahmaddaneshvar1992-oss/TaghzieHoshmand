@@ -27,8 +27,8 @@ android {
         applicationId = "ir.taghziehoshmand.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 30
-        versionName = "1.13.2"
+        versionCode = 31
+        versionName = "1.13.3"
         resourceConfigurations += listOf("fa")
         vectorDrawables { useSupportLibrary = true }
         // کتابخانهٔ اجرای مدل هوشمند (شامل x86/x86_64 برای اجرای شبیه‌ساز)
@@ -58,10 +58,14 @@ android {
         buildConfigField("String", "ZAI_API_KEY", "\"$escapedZaiKey\"")
     }
 
-    // جداسازی ABI غیرفعال شده تا app-debug.apk در مسیر استاندارد تولید شود
+    // نسخهٔ ۱.۱۳.۳: تفکیک ABI برای کاهش حجم انتشار در کافه‌بازار —
+    // خروجی‌ها: universal (همهٔ گوشی‌ها) + arm64-v8a (سبک، گوشی‌های جدید) + armeabi-v7a (گوشی‌های قدیمی)
     splits {
         abi {
-            isEnable = false
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a")
+            isUniversalApk = true
         }
     }
 
@@ -175,9 +179,8 @@ dependencies {
     implementation("com.alphacephei:vosk-android:0.3.47")
     implementation("net.java.dev.jna:jna:5.13.0@aar")
 
-    // Firebase AI Logic + App Check + Firestore + Google Auth
+    // App Check + Firestore + Google Auth — firebase-ai در ۱.۱۳.۳ حذف شد (کد بلااستفاده؛ کاهش حجم)
     implementation(platform("com.google.firebase:firebase-bom:34.12.0"))
-    implementation("com.google.firebase:firebase-ai")
     implementation("com.google.firebase:firebase-appcheck-recaptcha:19.2.1")
     implementation("com.google.firebase:firebase-appcheck-debug")
     implementation("com.google.firebase:firebase-firestore")

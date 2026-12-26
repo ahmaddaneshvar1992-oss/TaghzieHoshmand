@@ -27,6 +27,7 @@ import ir.taghziehoshmand.app.data.prefs.AiConfig
 import ir.taghziehoshmand.app.data.prefs.Settings
 import ir.taghziehoshmand.app.data.prefs.UserPrefs
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -99,8 +100,6 @@ class AiEngine(
     /** قفل آنلاین: کلید پیش‌فرض GLM فقط با اشتراک فعال/دورهٔ تست — سرور سفارشی کاربر مستقل است (۱.۱۳.۲) */
     private val onlineAiUnlocked: suspend () -> Boolean = { true }
 ) {
-
-    val gemini: GeminiAiService by lazy { GeminiAiService() }
 
     private fun isGlmBaseUrl(url: String): Boolean {
         val u = url.trim().lowercase()
@@ -1010,7 +1009,23 @@ class AiEngine(
 
     fun friendlyError(e: Throwable): String {
         if (e is AiHttp.AiServiceException) return e.message ?: "خطا در سرویس هوش مصنوعی"
-        return gemini.friendlyError(e)
+        if (e is CancellationException) throw e
+        // نگاشت خطاهای رایج سرویس ابری به پیام فارسی — بدون وابستگی به firebase-ai (نسخهٔ ۱.۱۳.۳)
+        val raw = e.message.orEmpty().lowercase()
+        val cls = e.javaClass.simpleName.lowercase()
+        return when {
+            e is TimeoutCancellationException || "timeout" in cls || "timeout" in raw || "timed out" in raw ->
+                "زمان پاسخ‌گویی هوش مصنوعی آنلاین به پایان رسید؛ لطفاً دوباره تلاش کنید."
+            "quota" in cls || "quota" in raw || "429" in raw || "resource_exhausted" in raw ->
+                "سهمیه لحظه‌ای سرویس آنلاین پر شده است؛ لطفاً چند لحظه بعد دوباره امتحان کنید."
+            "stopped" in cls ->
+                "پاسخ مدل ناقص متوقف شد؛ لطفاً دوباره امتحان کنید."
+            "app check" in raw || "403" in raw ->
+                "تأیید امنیتی برای سرویس آنلاین انجام نشد؛ اینترنت را بررسی کرده و دوباره امتحان کنید."
+            "unable to resolve host" in raw || "network" in raw || "connect" in raw ->
+                "اتصال اینترنت برقرار نیست؛ از ابزارهای آفلاین استفاده می‌شود."
+            else -> e.localizedMessage?.takeIf { it.isNotBlank() } ?: "خطا در ارتباط با سرویس ابری"
+        }
     }
 
     companion object {

@@ -123,9 +123,9 @@ class BillingManager(private val context: Context) {
                 productId = PRODUCT_1Y_ID,
                 title = "اشتراک ۱ ساله",
                 durationLabel = "۳۶۵ روز دسترسی کامل",
-                badge = "به‌صرفه‌ترین • ۳۶٪ تخفیف",
-                originalPriceToman = 800_000,
-                discountedPriceToman = 510_000
+                badge = "به‌صرفه‌ترین • ۶۳٪ تخفیف",
+                originalPriceToman = 1_500_000,
+                discountedPriceToman = 550_000
             )
         )
         // ===============================================================================================
