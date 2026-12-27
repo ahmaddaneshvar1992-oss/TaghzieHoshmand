@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Base64
 import androidx.activity.ComponentActivity
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -77,19 +78,27 @@ data class SubscriptionPlan(
     val badge: String,
     val originalPriceToman: Int,
     val discountedPriceToman: Int,
-    val discountPercent: Int = BillingManager.NEW_USER_DISCOUNT_PERCENT
+    val discountPercent: Int = BillingManager.NEW_USER_DISCOUNT_PERCENT,
+    // نسخهٔ ۱.۱۳.۷ — مدت اعتبار طرح و نوع محصول ثبت‌شده در پیشخوان کافه‌بازار
+    val durationDays: Int = 30,
+    val isSubscription: Boolean = true
 )
 
 /**
- * مدیریت پرداخت درون‌برنامه‌ای کافه‌بازار با کتابخانه رسمی Poolakey
+ * مدیریت پرداخت درون‌برنامه‌ای کافه‌بازار با کتابخانه رسمی Poolakey 2.3.0
  * و ذخیرهٔ وضعیت خرید در DataStore روی دستگاه کاربر (بدون نیاز به سرور).
+ * نسخهٔ ۱.۱۳.۷: خرید اشتراکی با subscribeProduct (§۶)، همگام‌سازی هم خریدها (§۸) و
+ * هم اشتراک‌های فعال (§۹) و اعمال مهلت طرح‌های ۳۰/۱۸۰/۳۶۵ روزه.
  */
 class BillingManager(private val context: Context) {
 
     companion object {
-        // ================== این قسمت را پیش از انتشار در پیشخوان کافه‌بازار تنظیم کنید ==================
-        // کلید RSA عمومی خود را از پنل توسعه‌دهندگان کافه‌بازار (پیشخوان -> پرداخت درون‌برنامه‌ای) اینجا قرار دهید.
-        const val RSA_PUBLIC_KEY = ""
+        // ================== کلید پرداخت درون‌برنامه‌ای کافه‌بازار ==================
+        // کلید RSA عمومی از پیشخوان کافه‌بازار (صفحهٔ برنامه -> تب «پرداخت درون‌برنامه‌ای»).
+        // نسخهٔ ۱.۱۳.۷ تنظیم شد — با آن SecurityCheck.Enable فعال است و صحت امضای خریدها
+        // روی دستگاه بررسی می‌شود (§۲ مستندات پولکی و سؤال متداول ۳). اگر کلید در پیشخوان
+        // عوض شد، همین مقدار باید به‌روز شود.
+        const val RSA_PUBLIC_KEY = "MIHNMA0GCSqGSIb3DQEBAQUAA4G7ADCBtwKBrwDK3uBwbEgy4JSlG92gecgAOyzs17t2p5S129x15SfFOyUarTtHVzkoZ4yh0T/nm9wchCB2SS67Wlbhhc6L3+uwRQ75BVPq1AQ5ZkJiNLN5QEGNV5z3K2egHRsPXfRXg/aP760wRfac2bKk7Qeat7p8DxLzJiywsf3irtpoMLZko67tjOUn5RxGo0XTgRWUEHJ3m/joImCZ2dr0SVH6LpNkDjcWDXA7E6b8RKrfD10CAwEAAQ=="
         const val PRODUCT_ID = "premium_unlock"
         const val PRODUCT_1M_ID = "premium_1_month"
         const val PRODUCT_3M_ID = "premium_3_months"
@@ -107,7 +116,8 @@ class BillingManager(private val context: Context) {
                 durationLabel = "۳۰ روز دسترسی کامل",
                 badge = "۵۰٪ تخفیف",
                 originalPriceToman = 500_000,
-                discountedPriceToman = 250_000
+                discountedPriceToman = 250_000,
+                durationDays = 30
             ),
             SubscriptionPlan(
                 id = "halfyear",
@@ -116,7 +126,8 @@ class BillingManager(private val context: Context) {
                 durationLabel = "۱۸۰ روز دسترسی کامل",
                 badge = "محبوب‌ترین • ۵۰٪ تخفیف",
                 originalPriceToman = 800_000,
-                discountedPriceToman = 400_000
+                discountedPriceToman = 400_000,
+                durationDays = 180
             ),
             SubscriptionPlan(
                 id = "yearly",
@@ -125,7 +136,8 @@ class BillingManager(private val context: Context) {
                 durationLabel = "۳۶۵ روز دسترسی کامل",
                 badge = "به‌صرفه‌ترین • ۶۳٪ تخفیف",
                 originalPriceToman = 1_500_000,
-                discountedPriceToman = 550_000
+                discountedPriceToman = 550_000,
+                durationDays = 365
             )
         )
         // ===============================================================================================
@@ -156,6 +168,9 @@ class BillingManager(private val context: Context) {
     private val PREMIUM_KEY = booleanPreferencesKey("is_premium")
     private val PURCHASE_TOKEN_KEY = stringPreferencesKey("purchase_token")
     private val PURCHASE_TIME_KEY = stringPreferencesKey("purchase_order_id")
+    // نسخهٔ ۱.۱۳.۷ — منبع پرمیوم و مهلت طرح (۳۰/۱۸۰/۳۶۵ روز؛ ۰ = دائمی)
+    private val PREMIUM_SOURCE_KEY = stringPreferencesKey("premium_source_product_id")
+    private val PREMIUM_EXPIRY_KEY = longPreferencesKey("premium_expiry_ms")
     private val TRIAL_START_MS_KEY = longPreferencesKey("trial_start_ms")
     private val DAILY_AI_DAY_KEY = longPreferencesKey("daily_ai_day")
     private val DAILY_AI_COUNT_KEY = intPreferencesKey("daily_ai_count")
@@ -163,16 +178,16 @@ class BillingManager(private val context: Context) {
     private val _connectionStatus = MutableStateFlow(BazaarConnectionStatus.DISCONNECTED)
     val connectionStatus: StateFlow<BazaarConnectionStatus> = _connectionStatus.asStateFlow()
 
-    /** وضعیت خرید کاربر به‌صورت Flow زنده از DataStore */
+    /** وضعیت خرید کاربر به‌صورت Flow زنده از DataStore (با احتساب مهلت طرح) */
     val isPremium: Flow<Boolean> = appContext.billingDataStore.data.map { prefs ->
-        prefs[PREMIUM_KEY] ?: false
+        effectivePremium(prefs)
     }
 
     /** وضعیت دسترسی به امکانات هوشمند (نسخه پلاس / دوره تست ۲ روزه / سهمیه ۲ عدد در روز) */
     fun accessStatusFlow(todayDayId: Long = DayUtil.today()): Flow<AiAccessStatus> =
         appContext.billingDataStore.data.map { prefs ->
             computeAccessStatus(
-                isPremium = prefs[PREMIUM_KEY] ?: false,
+                isPremium = effectivePremium(prefs),
                 trialStartMs = prefs[TRIAL_START_MS_KEY] ?: 0L,
                 savedDay = prefs[DAILY_AI_DAY_KEY] ?: 0L,
                 savedCount = prefs[DAILY_AI_COUNT_KEY] ?: 0,
@@ -302,6 +317,12 @@ class BillingManager(private val context: Context) {
         }
     }
 
+    /**
+     * نسخهٔ ۱.۱۳.۷ — هم‌راستا با مستندات پولکی:
+     * §۶) محصولات اشتراکی با subscribeProduct شروع می‌شوند و محصولات عادی با purchaseProduct؛
+     * چون نوع محصول ثبت‌شده در پیشخوان کافه‌بازار از بیرون معلوم نیست، در صورت خطا یک‌بار
+     * با مسیر دیگر تلاش می‌شود تا خرید در هر دو حالت پیشخوان کار کند.
+     */
     fun purchase(
         activity: ComponentActivity,
         productId: String = PRODUCT_ID,
@@ -314,64 +335,131 @@ class BillingManager(private val context: Context) {
             return
         }
 
-        val startPurchase = {
+        val plan = SUBSCRIPTION_PLANS.firstOrNull { it.productId == productId }
+        val preferSubscription = plan?.isSubscription ?: false
+        val durationDays = plan?.durationDays ?: 0
+        var triedOtherFlow = false
+
+        fun start(useSubscription: Boolean) {
             val request = PurchaseRequest(
                 productId = productId,
                 payload = "taghzie_${productId}_${System.currentTimeMillis()}"
             )
-            runCatching {
-                payment.purchaseProduct(
-                    registry = activity.activityResultRegistry,
-                    request = request
-                ) {
-                    purchaseFlowBegan { }
-                    failedToBeginFlow { onFailed(it) }
-                    purchaseSucceed { purchaseInfo ->
-                        savePremiumStatus(
-                            isPremium = true,
-                            purchaseToken = purchaseInfo.purchaseToken,
-                            orderId = purchaseInfo.orderId
-                        )
-                        onSuccess(purchaseInfo)
+            val handleSuccess: (PurchaseInfo) -> Unit = { purchaseInfo ->
+                savePremiumStatus(
+                    isPremium = true,
+                    purchaseToken = purchaseInfo.purchaseToken,
+                    orderId = purchaseInfo.orderId,
+                    sourceProductId = productId,
+                    expiryAtMs = if (durationDays > 0) {
+                        purchaseInfo.purchaseTime + durationDays * DAY_MS
+                    } else {
+                        0L
                     }
-                    purchaseCanceled { onCanceled() }
-                    purchaseFailed { throwable -> onFailed(throwable) }
+                )
+                onSuccess(purchaseInfo)
+            }
+            val tryFallbackOrFail: (Throwable) -> Unit = { err ->
+                if (!triedOtherFlow) {
+                    triedOtherFlow = true
+                    start(!useSubscription)
+                } else {
+                    onFailed(err)
+                }
+            }
+            runCatching {
+                if (useSubscription) {
+                    payment.subscribeProduct(
+                        registry = activity.activityResultRegistry,
+                        request = request
+                    ) {
+                        purchaseFlowBegan { }
+                        failedToBeginFlow { tryFallbackOrFail(it) }
+                        purchaseSucceed { handleSuccess(it) }
+                        purchaseCanceled { onCanceled() }
+                        purchaseFailed { tryFallbackOrFail(it) }
+                    }
+                } else {
+                    payment.purchaseProduct(
+                        registry = activity.activityResultRegistry,
+                        request = request
+                    ) {
+                        purchaseFlowBegan { }
+                        failedToBeginFlow { tryFallbackOrFail(it) }
+                        purchaseSucceed { handleSuccess(it) }
+                        purchaseCanceled { onCanceled() }
+                        purchaseFailed { tryFallbackOrFail(it) }
+                    }
                 }
             }.onFailure { onFailed(it) }
-            Unit
         }
 
         if (isPoolakeyConnected) {
-            startPurchase()
+            start(preferSubscription)
         } else {
             connect(
-                onConnected = { startPurchase() },
+                onConnected = { start(preferSubscription) },
                 onFailed = { onFailed(it) }
             )
         }
     }
 
-    /** بررسی خریدهای قبلی کاربر (مثلاً پس از نصب مجدد یا تعویض گوشی) */
+    /**
+     * نسخهٔ ۱.۱۳.۷ — بررسی خریدها و اشتراک‌های قبلی کاربر (نصب مجدد / تعویض گوشی / تمدید):
+     * §۸) getPurchasedProducts برای محصولات عادی و §۹) getSubscribedProducts برای اشتراک‌های
+     * فعال؛ فقط وقتی هیچ‌کدام چیزی پیدا نکنند و مهلت هم گذشته باشد پرمیوم حذف می‌شود.
+     */
     fun queryPurchasedProducts(onResult: (Boolean) -> Unit) {
         val runQuery = {
             runCatching {
-                payment.getPurchasedProducts {
-                    querySucceed { purchasedList ->
-                        val validProductIds = setOf(PRODUCT_ID, PRODUCT_1M_ID, PRODUCT_3M_ID, PRODUCT_1Y_ID)
-                        val match = purchasedList.firstOrNull { it.productId in validProductIds }
-                        if (match != null) {
-                            savePremiumStatus(
-                                isPremium = true,
-                                purchaseToken = match.purchaseToken,
-                                orderId = match.orderId
-                            )
-                        }
-                        onResult(match != null)
+                val validProductIds = setOf(PRODUCT_ID, PRODUCT_1M_ID, PRODUCT_3M_ID, PRODUCT_1Y_ID)
+                var inAppMatch: PurchaseInfo? = null
+
+                fun finish(subsMatch: PurchaseInfo?, subsQuerySucceeded: Boolean) {
+                    val match = inAppMatch ?: subsMatch
+                    if (match != null) {
+                        val plan = SUBSCRIPTION_PLANS.firstOrNull { it.productId == match.productId }
+                        savePremiumStatus(
+                            isPremium = true,
+                            purchaseToken = match.purchaseToken,
+                            orderId = match.orderId,
+                            sourceProductId = match.productId,
+                            expiryAtMs = if (subsMatch != null && plan != null) {
+                                // اشتراک فعال در بازار: تا یک دورهٔ کامل از همین امروز تمدید می‌شود
+                                System.currentTimeMillis() + plan.durationDays * DAY_MS
+                            } else if (plan != null) {
+                                // محصول عادی ثبت‌شده در پیشخوان: مهلت دقیق از زمان خرید
+                                match.purchaseTime + plan.durationDays * DAY_MS
+                            } else {
+                                0L
+                            }
+                        )
+                    } else if (subsQuerySucceeded) {
+                        downgradeExpiredSubscriptionIfAny()
                     }
-                    queryFailed {
-                        onResult(false)
-                    }
+                    onResult(match != null)
                 }
+
+                fun querySubscriptions() {
+                    runCatching {
+                        payment.getSubscribedProducts {
+                            querySucceed { subscribedList ->
+                                finish(subscribedList.firstOrNull { it.productId in validProductIds }, true)
+                            }
+                            queryFailed { finish(null, false) }
+                        }
+                    }.onFailure { finish(null, false) }
+                }
+
+                runCatching {
+                    payment.getPurchasedProducts {
+                        querySucceed { purchasedList ->
+                            inAppMatch = purchasedList.firstOrNull { it.productId in validProductIds }
+                            querySubscriptions()
+                        }
+                        queryFailed { querySubscriptions() }
+                    }
+                }.onFailure { querySubscriptions() }
             }.onFailure {
                 onResult(false)
             }
@@ -391,15 +479,46 @@ class BillingManager(private val context: Context) {
     private fun savePremiumStatus(
         isPremium: Boolean,
         purchaseToken: String = "",
-        orderId: String = ""
+        orderId: String = "",
+        sourceProductId: String = "",
+        expiryAtMs: Long = 0L
     ) {
         scope.launch {
             appContext.billingDataStore.edit { prefs ->
                 prefs[PREMIUM_KEY] = isPremium
                 if (purchaseToken.isNotBlank()) prefs[PURCHASE_TOKEN_KEY] = purchaseToken
                 if (orderId.isNotBlank()) prefs[PURCHASE_TIME_KEY] = orderId
+                if (sourceProductId.isNotBlank()) prefs[PREMIUM_SOURCE_KEY] = sourceProductId
+                // نسخهٔ ۱.۱۳.۷ — مهلت طرح (۰ = دائمی؛ کاربران قدیمی هم بدون مهلت می‌مانند)
+                prefs[PREMIUM_EXPIRY_KEY] = expiryAtMs
             }
             runCatching { ir.taghziehoshmand.app.service.HomeWidgetProvider.updateAll(appContext) }
+        }
+    }
+
+    /** نسخهٔ ۱.۱۳.۷ — پرمیوم مؤثر: پرچم ذخیره‌شده باید مهلت طرحِ آن هم معتبر باشد */
+    private fun effectivePremium(prefs: Preferences): Boolean {
+        if (prefs[PREMIUM_KEY] != true) return false
+        val expiry = prefs[PREMIUM_EXPIRY_KEY] ?: 0L
+        return expiry == 0L || System.currentTimeMillis() < expiry
+    }
+
+    /**
+     * اگر پرمیوم از یک طرح اشتراکی آمده باشد و همگام‌سازی هیچ اشتراک فعالی در بازار پیدا نکند
+     * و مهلت ذخیره‌شده هم گذشته باشد، یعنی اشتراک لغو/تمدیدنشده است — پرمیوم حذف می‌شود.
+     */
+    private fun downgradeExpiredSubscriptionIfAny() {
+        scope.launch {
+            appContext.billingDataStore.edit { prefs ->
+                val source = prefs[PREMIUM_SOURCE_KEY] ?: ""
+                val isPlanSource = SUBSCRIPTION_PLANS.any { it.productId == source }
+                if (prefs[PREMIUM_KEY] == true && isPlanSource) {
+                    val expiry = prefs[PREMIUM_EXPIRY_KEY] ?: 0L
+                    if (expiry in 1..System.currentTimeMillis()) {
+                        prefs[PREMIUM_KEY] = false
+                    }
+                }
+            }
         }
     }
 

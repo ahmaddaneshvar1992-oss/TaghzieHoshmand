@@ -27,8 +27,8 @@ android {
         applicationId = "ir.taghziehoshmand.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 34
-        versionName = "1.13.6"
+        versionCode = 35
+        versionName = "1.13.7"
         resourceConfigurations += listOf("fa")
         vectorDrawables { useSupportLibrary = true }
         // کتابخانهٔ اجرای مدل هوشمند (شامل x86/x86_64 برای اجرای شبیه‌ساز)
@@ -150,7 +150,7 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
     // پرداخت درون‌برنامه‌ای کافه‌بازار (Poolakey)
-    implementation("com.github.cafebazaar.Poolakey:poolakey:2.2.0")
+    implementation("com.github.cafebazaar.Poolakey:poolakey:2.3.0")
 
     // یادآورها و کارهای پس‌زمینه
     implementation("androidx.work:work-runtime-ktx:2.9.1")
