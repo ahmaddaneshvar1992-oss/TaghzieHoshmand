@@ -79,6 +79,11 @@ class AiEngine(
     private val scope: CoroutineScope
 ) {
 
+    init {
+        // بارگذاری یک‌بارهٔ ۸۰ نیت چت‌بات کالو و دیکشنری استخراج غذا از assets (نسخهٔ ۱.۱۳.۹)
+        KaloAssets.init(context)
+    }
+
     /** خلاصه وضعیت امروز برای پاسخ‌دهی */
     suspend fun snapshot(dayId: Long): UserSnapshot {
         val profile = prefs.profileFlow.first()
@@ -281,6 +286,13 @@ class AiEngine(
             chatDao.insert(ChatMsg(role = 1, text = it))
             return CoachTurn(reply = it)
         }
+        // نیتی‌های چت‌بات کالو (۸۰ نیت محاوره‌ای) — قبل از پیشنهاد میان‌وعده تا نیتی‌های اختصاصی
+        // مثل ولع شب، استپ وزنی و هوس شیرینی برنده شوند؛ گرسنگی عمومی و حذف وعده به لایهٔ
+        // پیشنهاد میان‌وعده شخصی‌سازی‌شده سپرده می‌شود (نسخهٔ ۱.۱۳.۹)
+        KaloIntents.reply(text, skipIds = setOf("hungry_between_meals", "skipped_meal"))?.let {
+            chatDao.insert(ChatMsg(role = 1, text = it))
+            return CoachTurn(reply = it)
+        }
         snackReply(text, snap)?.let {
             chatDao.insert(ChatMsg(role = 1, text = it))
             return CoachTurn(reply = it)
@@ -468,6 +480,9 @@ class AiEngine(
 
     private suspend fun offlineReply(text: String, snap: UserSnapshot): String {
         alternativeFromDb(text)?.let { return it }
+        // لایهٔ کامل نیتی‌ها (شامل گرسنگی بین وعده‌ها و حذف وعده) بعد از جایگزین دیتابیس و
+        // قبل از پایگاه دانش تخصصی (نسخهٔ ۱.۱۳.۹)
+        KaloIntents.reply(text)?.let { return it }
         val expert = OfflineExpert(::offlineFoodSearch)
         return expert.reply(text, snap)
     }

@@ -81,6 +81,22 @@ object VoiceParser {
         "پرس" to -1.0, "عدد" to -1.0, "دانه" to -1.0, "دونه" to -1.0
     )
 
+    /** کلیدهای داخلی کمیت و واحد — برای ادغام با دیکشنری assets بدون ناسازگاری (نسخهٔ ۱.۱۳.۹) */
+    internal val qtyKeys: Set<String> = qtyWords.map { it.first }.toSet()
+    internal val unitKeys: Set<String> = unitGrams.map { it.first }.toSet()
+
+    /** لیست کامل کمیت: اعداد چندواژه‌ای دیکشنری + داخلی + اعداد تکی دیکشنری */
+    private val allQty: List<Pair<String, Double>>
+        get() = KaloAssets.qtyMulti + qtyWords + KaloAssets.qtySingle
+
+    /** لیست کامل واحد: واحدهای جدید دیکشنری (کفگیر، ملاقه، پیش‌دستی، ران، سینه، قاچ، پارچ…) + داخلی */
+    private val allUnits: List<Pair<String, Double>>
+        get() = KaloAssets.unitExtra + unitGrams
+
+    /** کل استاپ‌وردها: داخلی + بی‌خطرهای دیکشنری */
+    private val allFillers: List<String>
+        get() = fillers + KaloAssets.fillersExtra
+
     /** واژه‌های پرتکرار غیرغذایی که قبل از تطبیق از جمله پاک می‌شوند */
     private val fillers = listOf(
         "صبحانه خوردم", "ناهار خوردم", "شام خوردم",
@@ -100,7 +116,9 @@ object VoiceParser {
     fun parse(text: String, foods: List<Food>): List<ParsedFood> {
         val clean = expandSynonyms(norm(Fa.latin(text)))
         if (clean.isBlank()) return emptyList()
-        val segments = clean.split(Regex("\\s+و\\s+|\\s+با\\s+|[،,؛;]"))
+        // جداکننده‌های دیکشنری («همراه با»، «کنارش»، «بعدش»،…) به «و/با/ویرگول» اضافه می‌شوند
+        val extraSplit = KaloAssets.splitsExtra.joinToString("") { "|\\s+" + Regex.escape(it) + "\\s+" }
+        val segments = clean.split(Regex("\\s+و\\s+|\\s+با\\s+" + extraSplit + "|[،,؛;]"))
             .map { it.trim() }
             .filter { it.isNotBlank() }
         val result = mutableListOf<ParsedFood>()
@@ -122,9 +140,9 @@ object VoiceParser {
             work = work.removeRange(m.range.first, m.range.last + 1)
         }
 
-        // ۲) کمیت واژه‌ای (دو، نیم، ربع…)
+        // ۲) کمیت واژه‌ای (دو، نیم، ربع… + دیکشنری گفتاری: سه چهار تا، جفت، یخورده…)
         if (qty == null) {
-            for ((w, v) in qtyWords) {
+            for ((w, v) in allQty) {
                 val i = work.indexOf(" $w ")
                 if (i >= 0) {
                     qty = v
@@ -134,10 +152,10 @@ object VoiceParser {
             }
         }
 
-        // ۳) واحد حجم (بشقاب، کف دست، قاشق…)
+        // ۳) واحد حجم (بشقاب، کف دست، قاشق… + دیکشنری: کفگیر، ملاقه، پیش‌دستی، ران، سینه، قاچ…)
         var unitLabel: String? = null
         var unitG = -1.0
-        for ((u, g) in unitGrams) {
+        for ((u, g) in allUnits) {
             val match = Regex("(^| )" + Regex.escape(u) + "(?= |$)").find(work)
             if (match != null) {
                 unitLabel = u
@@ -148,8 +166,8 @@ object VoiceParser {
             }
         }
 
-        // ۴) پاک‌سازی واژه‌های پرتکرار غیرغذایی
-        fillers.forEach { f -> work = work.replace(" $f ", " ") }
+        // ۴) پاک‌سازی واژه‌های پرتکرار غیرغذایی (داخلی + دیکشنری استخراج غذا)
+        allFillers.forEach { f -> work = work.replace(" $f ", " ") }
         val query = norm(work)
         if (query.isBlank()) return null
 
