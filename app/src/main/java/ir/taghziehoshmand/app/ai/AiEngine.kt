@@ -80,7 +80,7 @@ class AiEngine(
 ) {
 
     init {
-        // بارگذاری یک‌بارهٔ ۸۰ نیت چت‌بات کالو و دیکشنری استخراج غذا از assets (نسخهٔ ۱.۱۳.۹)
+        // بارگذاری یک‌بارهٔ واژگان هوشمند کالو از assets: ۸۰ نیت، دیکشنری استخراج غذا، ۶۰ جایگزین هوشمند، ۵۰ ترکیب وعده و ماتریس هوش هیجانی (نسخهٔ ۱.۱۳.۱۱)
         KaloAssets.init(context)
     }
 
@@ -282,6 +282,21 @@ class AiEngine(
         }
         val snap = snapshot(dayId)
 
+        // هوشمندی کالو (نسخهٔ ۱.۱۳.۱۱): هوش هیجانی، جایگزین‌های هوشمند و پیشنهاد وعدهٔ واقعی —
+        // هر لایه اگر تطبیق نکند null می‌دهد و رفتار قبلی برنامه کامل ادامه می‌یابد
+        KaloSmart.rememberTopic(text)
+        KaloSmart.emotionReply(text, snap.profile?.name, snap.kcalToday, snap.remainingKcal)?.let {
+            chatDao.insert(ChatMsg(role = 1, text = it))
+            return CoachTurn(reply = it)
+        }
+        KaloSmart.swapReply(text)?.let {
+            chatDao.insert(ChatMsg(role = 1, text = it))
+            return CoachTurn(reply = it)
+        }
+        KaloSmart.mealComboReply(text, snap.remainingKcal)?.let {
+            chatDao.insert(ChatMsg(role = 1, text = it))
+            return CoachTurn(reply = it)
+        }
         offlineQuickAnswer(text)?.let {
             chatDao.insert(ChatMsg(role = 1, text = it))
             return CoachTurn(reply = it)
@@ -290,6 +305,11 @@ class AiEngine(
         // مثل ولع شب، استپ وزنی و هوس شیرینی برنده شوند؛ گرسنگی عمومی و حذف وعده به لایهٔ
         // پیشنهاد میان‌وعده شخصی‌سازی‌شده سپرده می‌شود (نسخهٔ ۱.۱۳.۹)
         KaloIntents.reply(text, skipIds = setOf("hungry_between_meals", "skipped_meal"))?.let {
+            chatDao.insert(ChatMsg(role = 1, text = it))
+            return CoachTurn(reply = it)
+        }
+        // پاسخ دنباله‌دار موضوع قبلی (برنج، آب، ورزش، شام، …) — بعد از نیت‌های مستقیم (نسخهٔ ۱.۱۳.۱۱)
+        KaloSmart.contextReply(text)?.let {
             chatDao.insert(ChatMsg(role = 1, text = it))
             return CoachTurn(reply = it)
         }

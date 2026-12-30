@@ -11,6 +11,48 @@ data class KaloIntent(
     val responses: List<String>
 )
 
+/** یک گزینهٔ جایگزین هوشمند (از calro_smart_swaps_fa.json) */
+data class SmartSwapOption(val name: String, val kcal: Int, val savedKcal: Int, val tip: String)
+
+/** یک خوراکی پرکالری با جایگزین‌هایش */
+data class SmartSwapItem(
+    val id: String,
+    val category: String,
+    val cravingFood: String,
+    val keywords: List<String>,
+    val badKcalApprox: Int,
+    val options: List<SmartSwapOption>,
+    val compromiseRule: String
+)
+
+/** یک ترکیب غذایی واقعی ایرانی (از calro_meal_combos_fa.json) */
+data class MealCombo(
+    val id: String,
+    val title: String,
+    val mealTypes: List<String>,
+    val kcalBucket: String,
+    val exactKcal: Int,
+    val proteinG: Int,
+    val carbsG: Int,
+    val fatG: Int,
+    val goalTags: List<String>,
+    val avoidForHabits: List<String>,
+    val ingredients: String,
+    val why: String
+)
+
+/** یک حس احساسی با واکنش‌های همدلانه (از kalo_emotion_matrix_fa.json) */
+data class KaloMood(
+    val mood: String,
+    val keywords: List<String>,
+    val tone: String,
+    val responses: List<String>,
+    val chips: List<String>
+)
+
+/** یک مکالمهٔ دنباله‌دار موضوع‌محور */
+data class KaloContext(val topic: String, val followUps: List<String>, val reply: String)
+
 /**
  * بارگذار داده‌های واژگان هوش مصنوعی آفلاین از assets (نسخهٔ ۱.۱۳.۹):
  *  - kalo_chatbot_intents_fa.json → ۸۰ نیت پرتکرار کاربران ایرانی برای چت‌بات کالو
@@ -42,6 +84,18 @@ object KaloAssets {
     /** جداکننده‌های چندغذایی اضافه («همراه با»، «کنارش»، «بعدش»، …) */
     var splitsExtra: List<String> = emptyList(); private set
 
+    /** ۶۰ جایگزین هوشمند خوراکی‌های پرکالری (نسخهٔ ۱.۱۳.۱۱) */
+    var smartSwaps: List<SmartSwapItem> = emptyList(); private set
+
+    /** ۵۰ ترکیب غذایی واقعی در ۴ بازهٔ کالری (نسخهٔ ۱.۱۳.۱۱) */
+    var mealCombos: List<MealCombo> = emptyList(); private set
+
+    /** ماتریس هوش هیجانی — ۶ حس با واکنش همدلانه (نسخهٔ ۱.۱۳.۱۱) */
+    var moodTriggers: List<KaloMood> = emptyList(); private set
+
+    /** مکالمه‌های دنباله‌دار موضوع‌محور (نسخهٔ ۱.۱۳.۱۱) */
+    var conversationContexts: List<KaloContext> = emptyList(); private set
+
     /** همان نرمال‌سازی استاندارد پارسرها: نیم‌فاصله→فاصله، عربی→فارسی، حذف نشانه‌ها */
     internal fun norm(s: String): String = s
         .replace('\u200c', ' ')
@@ -67,6 +121,9 @@ object KaloAssets {
     private fun load(context: Context) {
         loadIntents(context)
         loadExtraction(context)
+        loadSwaps(context)
+        loadMeals(context)
+        loadEmotion(context)
     }
 
     // ---------- ۸۰ نیت چت‌بات کالو ----------
@@ -191,6 +248,137 @@ object KaloAssets {
             }
         }
         splitsExtra = splits.toList()
+    }
+
+    // ---------- ۶۰ جایگزین هوشمند (نسخهٔ ۱.۱۳.۱۱) ----------
+    private fun loadSwaps(context: Context) {
+        val raw = readAsset(context, "calro_smart_swaps_fa.json") ?: return
+        val root = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return
+        val arr = root.optJSONArray("swaps") ?: return
+        val list = mutableListOf<SmartSwapItem>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val food = o.optString("craving_food").trim()
+            val ka = o.optJSONArray("keywords") ?: continue
+            val sa = o.optJSONArray("smart_swaps") ?: continue
+            if (food.isBlank() || ka.length() == 0 || sa.length() == 0) continue
+            val kws = (0 until ka.length()).mapNotNull { j ->
+                val w = norm(ka.optString(j)).lowercase()
+                if (w.isBlank()) null else w
+            }
+            val bad = o.optInt("bad_kcal_approx", 0).takeIf { it > 0 } ?: 400
+            val opts = (0 until sa.length()).mapNotNull { j ->
+                val so = sa.optJSONObject(j) ?: return@mapNotNull null
+                val n = so.optString("swap_name").trim()
+                val kcal = so.optInt("kcal", 0)
+                val tip = so.optString("kalo_tip").trim()
+                if (n.isBlank() || kcal <= 0) null
+                else SmartSwapOption(n, kcal, maxOf(0, so.optInt("saved_kcal", maxOf(0, bad - kcal))), tip)
+            }
+            if (kws.isNotEmpty() && opts.isNotEmpty()) {
+                list.add(
+                    SmartSwapItem(
+                        id = o.optString("id", "swap_" + (i + 1)),
+                        category = o.optString("category").trim(),
+                        cravingFood = food,
+                        keywords = kws,
+                        badKcalApprox = bad,
+                        options = opts,
+                        compromiseRule = o.optString("compromise_rule").trim()
+                    )
+                )
+            }
+        }
+        smartSwaps = list
+    }
+
+    // ---------- ۵۰ ترکیب غذایی در ۴ بازهٔ کالری (نسخهٔ ۱.۱۳.۱۱) ----------
+    private fun loadMeals(context: Context) {
+        val raw = readAsset(context, "calro_meal_combos_fa.json") ?: return
+        val root = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return
+        val arr = root.optJSONArray("meals") ?: return
+        val list = mutableListOf<MealCombo>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val title = o.optString("title").trim()
+            val mt = o.optJSONArray("meal_types") ?: continue
+            if (title.isBlank() || mt.length() == 0) continue
+            val types = (0 until mt.length()).mapNotNull { j ->
+                val w = norm(mt.optString(j))
+                if (w.isBlank()) null else w
+            }
+            val tags = o.optJSONArray("goal_tags")?.let { ta ->
+                (0 until ta.length()).mapNotNull { j -> ta.optString(j).trim().takeIf { it.isNotBlank() } }
+            } ?: emptyList()
+            val avoid = o.optJSONArray("avoid_for_habits")?.let { aa ->
+                (0 until aa.length()).mapNotNull { j -> aa.optString(j).trim().takeIf { it.isNotBlank() } }
+            } ?: emptyList()
+            list.add(
+                MealCombo(
+                    id = o.optString("id", "meal_" + (i + 1)),
+                    title = title,
+                    mealTypes = types,
+                    kcalBucket = o.optString("kcal_bucket").trim(),
+                    exactKcal = o.optInt("exact_kcal", 0),
+                    proteinG = o.optInt("protein_g", 0),
+                    carbsG = o.optInt("carbs_g", 0),
+                    fatG = o.optInt("fat_g", 0),
+                    goalTags = tags,
+                    avoidForHabits = avoid,
+                    ingredients = o.optString("ingredients_home_units").trim(),
+                    why = o.optString("why_kalo_suggests").trim()
+                )
+            )
+        }
+        mealCombos = list
+    }
+
+    // ---------- ماتریس هوش هیجانی (نسخهٔ ۱.۱۳.۱۱) ----------
+    private fun loadEmotion(context: Context) {
+        val raw = readAsset(context, "kalo_emotion_matrix_fa.json") ?: return
+        val root = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return
+        val moods = mutableListOf<KaloMood>()
+        root.optJSONArray("mood_triggers")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val mood = o.optString("mood").trim()
+                val ka = o.optJSONArray("keywords") ?: continue
+                val ra = o.optJSONArray("responses") ?: continue
+                if (mood.isBlank() || ka.length() == 0 || ra.length() == 0) continue
+                val kws = (0 until ka.length()).mapNotNull { j ->
+                    val w = norm(ka.optString(j)).lowercase()
+                    if (w.isBlank()) null else w
+                }
+                val rs = (0 until ra.length()).mapNotNull { j ->
+                    val r = ra.optString(j).trim()
+                    if (r.isBlank()) null else r
+                }
+                val chips = o.optJSONArray("next_action_chips")?.let { ca ->
+                    (0 until ca.length()).mapNotNull { j -> ca.optString(j).trim().takeIf { it.isNotBlank() } }
+                } ?: emptyList()
+                if (kws.isNotEmpty() && rs.isNotEmpty()) {
+                    moods.add(KaloMood(mood, kws, o.optString("tone").trim(), rs, chips))
+                }
+            }
+        }
+        moodTriggers = moods
+
+        val contexts = mutableListOf<KaloContext>()
+        root.optJSONArray("conversation_contexts")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val topic = o.optString("previous_topic").trim()
+                val fa = o.optJSONArray("user_follow_up_keywords") ?: continue
+                val reply = o.optString("contextual_reply").trim()
+                if (topic.isBlank() || fa.length() == 0 || reply.isBlank()) continue
+                val fws = (0 until fa.length()).mapNotNull { j ->
+                    val w = norm(fa.optString(j)).lowercase()
+                    if (w.isBlank()) null else w
+                }
+                if (fws.isNotEmpty()) contexts.add(KaloContext(topic, fws, reply))
+            }
+        }
+        conversationContexts = contexts
     }
 }
 
