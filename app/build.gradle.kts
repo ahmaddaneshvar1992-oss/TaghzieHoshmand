@@ -27,8 +27,8 @@ android {
         applicationId = "ir.taghziehoshmand.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 39
-        versionName = "1.13.11"
+        versionCode = 40
+        versionName = "1.13.12"
         resourceConfigurations += listOf("fa")
         vectorDrawables { useSupportLibrary = true }
         // کتابخانهٔ اجرای مدل هوشمند (شامل x86/x86_64 برای اجرای شبیه‌ساز)
@@ -138,14 +138,6 @@ dependencies {
 
     // JSON
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.2")
-
-    // دوربین و اسکن بارکد
-    implementation("androidx.camera:camera-core:1.3.4")
-    implementation("androidx.camera:camera-camera2:1.3.4")
-    implementation("androidx.camera:camera-lifecycle:1.3.4")
-    implementation("androidx.camera:camera-view:1.3.4")
-    implementation("com.google.mlkit:barcode-scanning:17.3.0")
-    implementation("com.google.guava:guava:33.3.1-android")
 
     // همگام‌سازی با Health Connect (جایگزین مدرن Google Fit)
     implementation("androidx.health.connect:connect-client:1.1.0-alpha07")

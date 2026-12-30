@@ -105,7 +105,7 @@ import ir.taghziehoshmand.app.ui.theme.NavyLight
 import ir.taghziehoshmand.app.ui.theme.Teal
 import kotlinx.coroutines.launch
 
-/** صفحه ثبت وعده‌های غذایی روز — جستجو، اسکن بارکد و ثبت صوتی هوشمند */
+/** صفحه ثبت وعده‌های غذایی روز — جستجو و ثبت صوتی هوشمند */
 @Composable
 fun MealLogScreen(nav: NavHostController) {
     val context = LocalContext.current
@@ -447,7 +447,6 @@ fun MealLogScreen(nav: NavHostController) {
                     onOpenFullSearch = { q ->
                         nav.navigate("foodSearch?meal=$selectedMeal&q=${Uri.encode(q)}")
                     },
-                    onOpenScanner = { nav.navigate("scanner?meal=$selectedMeal") },
                     onDismissFeedback = { quickLogFeedback = null }
                 )
             }
@@ -470,7 +469,7 @@ fun MealLogScreen(nav: NavHostController) {
                     val mealEntries = entries.filter { it.mealType == activeMeal }
                     Column(Modifier.fillMaxWidth()) {
                         if (mealEntries.isEmpty()) {
-                            EmptyState("برای ${MealType.names[activeMeal]} هنوز چیزی ثبت نشده است.\nمی‌توانید با جستجو، بارکد یا ثبت صوتی اضافه کنید.", "🍽")
+                            EmptyState("برای ${MealType.names[activeMeal]} هنوز چیزی ثبت نشده است.\nمی‌توانید با جستجو یا ثبت صوتی اضافه کنید.", "🍽")
                         } else {
                             mealEntries.forEach { e ->
                     Card(
@@ -612,12 +611,6 @@ fun MealLogScreen(nav: NavHostController) {
                             emoji = "➕",
                             modifier = Modifier.weight(1f).testTag("meal_add_search_button"),
                             onClick = { nav.navigate("foodSearch?meal=$selectedMeal") }
-                        )
-                        PrimaryButton(
-                            text = "اسکن بارکد",
-                            emoji = "📷",
-                            modifier = Modifier.weight(1f).testTag("meal_scan_barcode_button"),
-                            onClick = { nav.navigate("scanner?meal=$selectedMeal") }
                         )
                     }
                     Spacer(Modifier.height(8.dp))

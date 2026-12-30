@@ -28,7 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -181,7 +181,7 @@ fun IntroScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        IntroHighlightPill(Icons.Filled.QrCodeScanner, "ثبت غذا با صدا و بارکد")
+                        IntroHighlightPill(Icons.Filled.Mic, "ثبت غذا با صدا")
                         IntroHighlightPill(Icons.Filled.AutoAwesome, "مربی AI همیشه فعال")
                         IntroHighlightPill(Icons.Filled.Restaurant, "بانک غذای ایرانی")
                     }

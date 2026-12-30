@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -205,12 +204,6 @@ fun FoodSearchScreen(nav: NavHostController, mealType: Int, estAreaTenths: Int =
                                     Icon(Icons.Filled.Close, "پاک کردن", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                            IconButton(
-                                onClick = { nav.navigate("scanner?meal=$mealType") },
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(Icons.Filled.QrCodeScanner, "اسکن بارکد", tint = Teal)
-                            }
                         }
                     }
                 )
@@ -346,7 +339,7 @@ fun FoodSearchScreen(nav: NavHostController, mealType: Int, estAreaTenths: Int =
                 }
 
                 if (results.isEmpty()) {
-                    EmptyState("چیزی پیدا نشد. می‌توانید «غذای شخصی» بسازید یا با بارکد محصول را پیدا کنید.", "🔍")
+                    EmptyState("چیزی پیدا نشد. می‌توانید «غذای شخصی» بسازید یا عبارت دیگری را جستجو کنید.", "🔍")
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
                         items(results, key = { it.id }) { f ->

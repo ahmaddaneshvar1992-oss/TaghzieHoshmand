@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -67,12 +66,11 @@ import ir.taghziehoshmand.app.ui.theme.EmeraldBright
 import ir.taghziehoshmand.app.ui.theme.EmeraldDeep
 import ir.taghziehoshmand.app.ui.theme.Teal
 
-/** مجوزهای زمان‌اجرای مورد نیاز برنامه برای درخواست یکپارچه هنگام نصب/شروع */
+/** مجوزهای زمان‌اجرای مورد نیاز برنامه برای درخواست یکپارچه هنگام نصب/شروع (نسخهٔ ۱.۱۳.۱۲: دوربین حذف شد) */
 fun requiredRuntimePermissions(): Array<String> = buildList {
     if (Build.VERSION.SDK_INT >= 33) {
         add(Manifest.permission.POST_NOTIFICATIONS)
     }
-    add(Manifest.permission.CAMERA)
     add(Manifest.permission.RECORD_AUDIO)
 }.toTypedArray()
 
@@ -96,9 +94,6 @@ fun StartupPermissionsDialog(
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }
-    val cameraGranted = remember(refreshTick) {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-    }
     val micGranted = remember(refreshTick) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     }
@@ -108,7 +103,7 @@ fun StartupPermissionsDialog(
         } else true
     }
 
-    val allRuntimeGranted = notifGranted && cameraGranted && micGranted
+    val allRuntimeGranted = notifGranted && micGranted
 
     val multiLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -166,7 +161,7 @@ fun StartupPermissionsDialog(
                 Spacer(Modifier.height(6.dp))
 
                 Text(
-                    "برای ارسال یادآورهای انگیزشی، تخمین کالری با عکس غذا و ثبت صوتی، مجوزهای زیر را تأیید کنید:",
+                    "برای ارسال یادآورهای انگیزشی و ثبت صوتی غذا، مجوزهای زیر را تأیید کنید:",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -181,12 +176,6 @@ fun StartupPermissionsDialog(
                         title = "اعلان‌ها و یادآورها",
                         desc = "یادآور انگیزشی وعده‌ها و نوشیدن آب",
                         granted = notifGranted
-                    )
-                    PermissionStatusRow(
-                        icon = Icons.Filled.CameraAlt,
-                        title = "دوربین",
-                        desc = "اسکن عکس غذا و بارکد محصولات",
-                        granted = cameraGranted
                     )
                     PermissionStatusRow(
                         icon = Icons.Filled.Mic,

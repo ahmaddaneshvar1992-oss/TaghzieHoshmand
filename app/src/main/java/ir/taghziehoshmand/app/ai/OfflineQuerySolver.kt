@@ -52,7 +52,7 @@ object OfflineQuerySolver {
 
         if (meals.isEmpty()) {
             val label = mealFilter?.let { MealType.names[it] } ?: "امروز"
-            return "📋 هنوز هیچ غذایی برای «$label» ثبت نکرده‌اید.\n\nاز تب «غذا» می‌توانید سریع‌ترین جستجوی ایرانی، بارکد یا ثبت صوتی را انجام دهید."
+            return "📋 هنوز هیچ غذایی برای «$label» ثبت نکرده‌اید.\n\nاز تب «غذا» می‌توانید سریع‌ترین جستجوی ایرانی یا ثبت صوتی را انجام دهید."
         }
 
         val sb = StringBuilder()

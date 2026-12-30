@@ -70,7 +70,6 @@ import ir.taghziehoshmand.app.ui.screens.auth.AuthMode
 import ir.taghziehoshmand.app.ui.screens.auth.AuthScreen
 import ir.taghziehoshmand.app.ui.screens.auth.LockScreen
 import ir.taghziehoshmand.app.ui.screens.auth.PhoneRegistrationScreen
-import ir.taghziehoshmand.app.ui.screens.barcode.BarcodeScannerScreen
 import ir.taghziehoshmand.app.ui.screens.dashboard.DashboardScreen
 import ir.taghziehoshmand.app.ui.screens.exercise.ExerciseScreen
 import ir.taghziehoshmand.app.ui.screens.food.FoodSearchScreen
@@ -305,12 +304,6 @@ fun RootNav(
         composable("gallery") { PhotoGalleryScreen(nav) }
         composable("settings") { SettingsScreen(nav) }
         composable("reminders") { RemindersScreen(nav) }
-        composable(
-            "scanner?meal={meal}",
-            arguments = listOf(navArgument("meal") { type = NavType.IntType; defaultValue = 0 })
-        ) { entry ->
-            BarcodeScannerScreen(nav, mealType = entry.arguments?.getInt("meal") ?: 0)
-        }
     }
 }
 

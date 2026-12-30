@@ -2,11 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- نسخهٔ ۱.۱۳.۱۲: اسکن بارکد حذف شد؛ برنامه دیگر هیچ استفاده‌ای از دوربین ندارد -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- نسخهٔ ۱.۱۳.۱۲: مجوز دوربین حذف شد؛ tools:node="remove" تزریق احتمالی از کتابخانه‌ها را هم مسدود می‌کند -->
+    <uses-permission android:name="android.permission.CAMERA" tools:node="remove" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

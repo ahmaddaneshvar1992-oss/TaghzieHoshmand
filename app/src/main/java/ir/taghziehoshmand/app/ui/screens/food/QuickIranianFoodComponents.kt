@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
@@ -95,7 +94,6 @@ fun QuickIranianFoodSearchCard(
     onQuickAdd: (Food, Double) -> Unit,
     onOpenPortionSheet: (Food) -> Unit,
     onOpenFullSearch: (String) -> Unit,
-    onOpenScanner: () -> Unit,
     onDismissFeedback: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
@@ -192,12 +190,6 @@ fun QuickIranianFoodSearchCard(
                             ) {
                                 Icon(Icons.Filled.Close, contentDescription = "پاک کردن", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                        }
-                        IconButton(
-                            onClick = onOpenScanner,
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Icon(Icons.Filled.QrCodeScanner, contentDescription = "اسکن بارکد", tint = Teal)
                         }
                     }
                 },

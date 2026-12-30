@@ -563,7 +563,7 @@ fun SettingsScreen(nav: NavHostController) {
                 Column(Modifier.padding(14.dp)) {
                     Text("درباره «کالرو»", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(6.dp))
-                    Text("نسخه ${Fa.num(ir.taghziehoshmand.app.BuildConfig.VERSION_NAME)} — کاملاً فارسی با مربی هوشمند تغذیهٔ کاملاً آفلاین، چت هوشمند، ثبت صوتی و بارکد غذا، موتور گفتار و پایگاه دانش آفلاین، یادآور هوشمند وعده و آب، گزارش PDF و Excel پزشکی.", style = MaterialTheme.typography.bodySmall)
+                    Text("نسخه ${Fa.num(ir.taghziehoshmand.app.BuildConfig.VERSION_NAME)} — کاملاً فارسی با مربی هوشمند تغذیهٔ کاملاً آفلاین، چت هوشمند، ثبت صوتی غذا، موتور گفتار و پایگاه دانش آفلاین، یادآور هوشمند وعده و آب، گزارش PDF و Excel پزشکی.", style = MaterialTheme.typography.bodySmall)
                 }
             }
 
