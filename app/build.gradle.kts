@@ -27,8 +27,8 @@ android {
         applicationId = "ir.taghziehoshmand.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 37
-        versionName = "1.13.9"
+        versionCode = 38
+        versionName = "1.13.10"
         resourceConfigurations += listOf("fa")
         vectorDrawables { useSupportLibrary = true }
         // کتابخانهٔ اجرای مدل هوشمند (شامل x86/x86_64 برای اجرای شبیه‌ساز)

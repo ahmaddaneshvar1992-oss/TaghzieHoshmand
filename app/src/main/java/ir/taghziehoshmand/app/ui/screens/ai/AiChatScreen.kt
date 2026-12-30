@@ -90,7 +90,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * چت مربی هوشمند تغذیه — نسخهٔ ۱.۱۳.۸: کاملاً آفلاین:
+ * چت کالو، مربی هوشمند کالرو — نسخهٔ ۱.۱۳.۱۰: کاملاً آفلاین:
  * - پاسخ‌دهی متنی شخصی‌سازی‌شده از پایگاه دانش داخلی و پایگاه دادهٔ غذایی روی دستگاه
  * - گفت‌وگوی صوتی دوطرفه فارسی + چیپ‌های آماده — هیچ داده‌ای از گوشی خارج نمی‌شود
  */
@@ -371,7 +371,7 @@ fun AiChatScreen(nav: NavHostController) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Image(
                     painter = painterResource(R.drawable.img_ai_coach_1797010832409),
-                    contentDescription = "مربی هوشمند تغذیه",
+                    contentDescription = "مربی هوشمند کالو",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(56.dp)
@@ -379,7 +379,7 @@ fun AiChatScreen(nav: NavHostController) {
                         .border(2.dp, Teal, CircleShape)
                 )
                 Spacer(Modifier.height(8.dp))
-                Text("مربی هوشمند تغذیه", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("مربی هوشمند کالو", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 Text("هوش مصنوعی آفلاین — بدون نیاز به اینترنت", color = Color(0xFFCDEEE2), fontSize = 11.5.sp)
                 Spacer(Modifier.height(6.dp))
                 Box(
@@ -414,12 +414,34 @@ fun AiChatScreen(nav: NavHostController) {
                     modifier = Modifier.padding(20.dp)
                 ) {
                     Column(Modifier.padding(18.dp)) {
-                        Text("سلام ${profile?.name ?: ""}! 👋", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                        Spacer(Modifier.height(6.dp))
+                        val who = profile?.name?.trim().orEmpty()
                         Text(
-                            "مشاور تغذیه هوشمند شما هستم — کاملاً آفلاین، بدون نیاز به اینترنت و بدون ارسال هیچ داده‌ای:\n• 📋 گزارش واقعی امروز: «امروز چی خوردم؟»\n• 🧮 محاسبه چندغذایی: «۲۰۰ گرم برنج و ۱۵۰ گرم مرغ چند کالری داره؟»\n• ⚖️ مقایسه غذاها: «برنج یا ماکارونی؟»\n• 🏆 فهرست هوشمند: «غذاهای پرپروتئین» یا «شام سبک»\n• 🏃 کالری‌سوزی ورزش بر اساس وزن شما\n• 🩺 راهنمای دیابت، کبد چرب، استاپ وزنی، کم‌خونی، تیروئید و فستینگ",
+                            if (who.isEmpty()) "سلام! 👋 من کالوام" else "سلام $who! 👋 من کالوام",
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 17.sp
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "مربی هوشمند کالرو، من از روی غذاها و عادت‌های خودت یاد گرفتم، نه از گوگل!",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 22.sp
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "از امروز هر سوالی درباره غذا، کالری و لاغری داری از خودم بپرس، حتی بدون اینترنت جواب میدم.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 22.sp
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "بپرس: «امروز چی خوردم؟» یا «شام چی بخورم؟»",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = Teal,
+                            lineHeight = 22.sp
                         )
                     }
                 }
