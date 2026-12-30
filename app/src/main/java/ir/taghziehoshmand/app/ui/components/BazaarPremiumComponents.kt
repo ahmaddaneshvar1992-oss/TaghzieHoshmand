@@ -107,7 +107,7 @@ fun BazaarPremiumCard(
     val perks = remember {
         listOf(
             "ثبت نامحدود وعده‌های غذایی ایرانی، آب مصرفی و اسکن بارکد",
-            "گفتگو با هوش مصنوعی متنی GLM-4.7-Flash، تخمین کالری عکس غذا با GLM-4.6V-Flash و ثبت صوتی",
+            "مربی هوشمند تغذیهٔ کاملاً آفلاین، ثبت صوتی غذا و پایگاه دانش تخصصی روی دستگاه",
             "تحلیل هفتگی برنامه غذایی و خروجی گزارش‌های PDF و Excel"
         )
     }
@@ -149,9 +149,9 @@ fun BazaarPremiumCard(
                     AccessTier.FREE_TRIAL ->
                         "🎁 تست رایگان ۲ روزه فعال است • ${Fa.num(access.trialDaysRemaining)} روز باقی‌مانده"
                     AccessTier.DAILY_FREE ->
-                        "⚡ موتور آفلاین رایگان و نامحدود فعال است • پاسخ آنلاین GLM با اشتراک پلاس"
+                        "⚡ مربی هوشمند کاملاً آفلاین و رایگان فعال است • ثبت نامحدود با اشتراک پلاس"
                     AccessTier.QUOTA_EXCEEDED ->
-                        "🔒 پاسخ آنلاین GLM ویژهٔ اعضای پلاس است — موتور آفلاین رایگان و نامحدود است!"
+                        "🔒 دورهٔ تست به پایان رسیده — با اشتراک پلاس ثبت نامحدود غذا و آب باز می‌شود"
                     AccessTier.PREMIUM -> ""
                 }
                 if (badgeText.isNotBlank()) {
@@ -242,7 +242,7 @@ fun BazaarPremiumCard(
                         text = if (isPremium) {
                             "تمامی امکانات پلاس از طریق کافه‌بازار برای شما باز است."
                         } else {
-                            "۲ روز تست آنلاین نامحدود + موتور آفلاین همیشه رایگان • پلن‌ها با تا ۶۳٪ تخفیف (تومان)"
+                            "۲ روز تست کامل همهٔ امکانات • پلن‌ها با تا ۶۳٪ تخفیف (تومان)"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (isPremium) {
@@ -466,8 +466,8 @@ fun AiAccessStatusPill(
     val label = when (status.tier) {
         AccessTier.PREMIUM -> "👑 نسخه پلاس کافه‌بازار فعال (نامحدود)"
         AccessTier.FREE_TRIAL -> "🎁 تست رایگان: ${Fa.num(status.trialDaysRemaining)} روز مانده • ارتقا به پلاس"
-        AccessTier.DAILY_FREE -> "⚡ آفلاین رایگان و نامحدود • آنلاین ویژهٔ پلاس • ارتقا"
-        AccessTier.QUOTA_EXCEEDED -> "🔒 آنلاین فقط با اشتراک پلاس • آفلاین رایگان • ارتقا"
+        AccessTier.DAILY_FREE -> "⚡ ثبت روزانه فعال • ثبت نامحدود با پلاس • ارتقا"
+        AccessTier.QUOTA_EXCEEDED -> "🔒 ثبت غذا و آب با اشتراک پلاس باز می‌شود • ارتقا"
     }
     val bg = when (status.tier) {
         AccessTier.PREMIUM -> Emerald.copy(alpha = 0.2f)

@@ -27,35 +27,13 @@ android {
         applicationId = "ir.taghziehoshmand.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 35
-        versionName = "1.13.7"
+        versionCode = 36
+        versionName = "1.13.8"
         resourceConfigurations += listOf("fa")
         vectorDrawables { useSupportLibrary = true }
         // کتابخانهٔ اجرای مدل هوشمند (شامل x86/x86_64 برای اجرای شبیه‌ساز)
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64") }
 
-        val envFile = rootProject.file(".env")
-        val envProps = mutableMapOf<String, String>()
-        if (envFile.exists()) {
-            envFile.readLines().forEach { line ->
-                val trimmed = line.trim()
-                if (trimmed.isNotEmpty() && !trimmed.startsWith("#") && trimmed.contains("=")) {
-                    val idx = trimmed.indexOf('=')
-                    val k = trimmed.substring(0, idx).trim()
-                    val v = trimmed.substring(idx + 1).trim().trim('"', '\'')
-                    envProps[k] = v
-                }
-            }
-        }
-        // نسخهٔ ۱.۱۱.۱: کلید پیش‌فرض GLM به‌صورت ثابت داخل برنامه تنظیم شده است —
-        // اولویت: فایل .env ← متغیر محیطی ← کلید پیش‌فرض زیر.
-        // اگر کلید جدیدی می‌خواهید فقط همین رشته را عوض کنید (AiEngine خودش از BuildConfig می‌خواند).
-        val zaiKeyDefault = "4983087041b8482dbb6ffd51bda6e89d.VaB9XJ69RiXkmQ1J"
-        val rawZaiKey = (envProps["ZAI_API_KEY"] ?: System.getenv("ZAI_API_KEY") ?: zaiKeyDefault)
-            .takeIf { it.isNotBlank() && it != "YOUR_ZAI_API_KEY" }
-            ?: zaiKeyDefault
-        val escapedZaiKey = rawZaiKey.replace("\\", "\\\\").replace("\"", "\\\"")
-        buildConfigField("String", "ZAI_API_KEY", "\"$escapedZaiKey\"")
     }
 
     // نسخهٔ ۱.۱۳.۳: تفکیک ABI برای کاهش حجم انتشار در کافه‌بازار —

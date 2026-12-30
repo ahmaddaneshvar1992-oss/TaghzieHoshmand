@@ -1,5 +1,24 @@
 # وضعیت ساخت ✅
 
+## نسخهٔ ۱.۱۳.۸ — هوش مصنوعی کاملاً آفلاین (حذف کامل GLM-4.7 آنلاین)
+
+**versionCode=36 — انتشار خودکار با CI روی GitHub Release** (امضای ثابت `taghzie`)
+
+بر اساس درخواست کاربر: «می‌خوام هوش مصنوعی کاملاً آفلاین باشه… آنلاین بودن رو پاک کن».
+
+### ✅ حذف‌شده‌ها
+- **موتور آنلاین GLM-4.7-Flash به‌طور کامل حذف شد**: `glmTextChat`، `chatViaCloud`، `coachViaCloud`، `maybeExtractMemory`، `pingService`، `dailyCoachTip` (مرده)، `dynamicSystemPrompt`، `parseCoachTurn` و `relatedFoods` از `AiEngine.kt` پاک شدند (۱۰۸۹ → ~۶۰۰ خط).
+- **کلید API از برنامه حذف شد**: `buildConfigField ZAI_API_KEY` و خواندن فایل `.env` از `build.gradle.kts` حذف شد؛ فایل‌های `.env` و `.env.example` پاک شدند.
+- **حذف کامل زیرساخت کلید و پرامپت**: `AiHttp` فقط `GET` برای OpenFoodFacts را نگه داشت (chat/streamChat/AiMsg/ImagePart حذف)، `Prompts.kt` و `KeyVault.kt` به‌طور کامل حذف شدند؛ `apiKey/setApiKey/migrateLegacyApiKey/AiConfig` از UserPrefs پاک شد.
+- **UI**: کارت انتخاب آنلاین/آفلاین (ConsentCard)، چرخ‌وضعیت حالت چت، بخش «تنظیمات پیشرفته کلید و سرور» و دکمهٔ «تست اتصال GLM» از تنظیمات حذف شد؛ همهٔ متن‌های GLM در پارچهٔ نمایش قابلیت‌ها، صفحهٔ پلاس، داشبورد چت و دربارهٔ ما به «کاملاً آفلاین» تغییر کرد.
+
+### ✅ وضعیت جدید هوش مصنوعی
+- چت مربی، تحلیل هفته، استخراج غذا از صوت/متن — **همه فقط آفلاین** (OfflineExpert + WeekAnalyzer + VoiceParser + OfflineQuerySolver روی دستگاه).
+- هیچ درخواست هوش مصنوعی به اینترنت زده نمی‌شود؛ تنها ارتباط‌های شبکهٔ باقی‌مانده: OpenFoodFacts (جستجوی بارکد اختیاری)، پشتیبان ابری گوگل (اختیاری)، پرداخت کافه‌بازار و Health Connect.
+- **اشتراک پلاس دست‌نخورده ماند** (ثبت نامحدود غذا/آب + دورهٔ تست ۲ روزه + طرح‌های ۳۰/۱۸۰/۳۶۵ روزهٔ کافه‌بازار) — فقط گیتِ آنلاین AI حذف شد.
+
+## نسخهٔ ۱.۱۳.۷
+
 ## نسخهٔ ۱.۱۳.۷ — هم‌راستاسازی کد پرداخت با مستندات رسمی پولکی کافه‌بازار
 
 **versionCode=35 — انتشار خودکار با CI روی GitHub Release** (امضای ثابت `taghzie`)

@@ -155,7 +155,6 @@ fun MealLogScreen(nav: NavHostController) {
     var voiceTranscript by remember { mutableStateOf("") }
     var voicePartial by remember { mutableStateOf("") }
     var voiceItems by remember { mutableStateOf<List<ParsedFood>>(emptyList()) }
-    var voiceFromCloud by remember { mutableStateOf(false) }
     var showVoiceSheet by remember { mutableStateOf(false) }
     var voiceMessage by remember { mutableStateOf<String?>(null) }
     var showTextSheet by remember { mutableStateOf(false) }
@@ -225,7 +224,6 @@ fun MealLogScreen(nav: NavHostController) {
                 voiceMessage = "غذایی از «$text» شناسایی نشد؛ دقیق‌تر بگویید یا بنویسید (مثلاً: دو تخم‌مرغ سرخ‌شده و گوجه سرخ‌شده)."
             } else {
                 voiceItems = res.items
-                voiceFromCloud = res.fromCloud
                 showVoiceSheet = true
             }
         }
@@ -782,7 +780,7 @@ fun MealLogScreen(nav: NavHostController) {
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            if (voiceFromCloud) "✨ هوشمند آنلاین" else "⚡ پایگاه داده آفلاین",
+                            "⚡ پایگاه داده آفلاین دستگاه",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             fontWeight = FontWeight.Medium

@@ -90,9 +90,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * چت هوش مصنوعی تغذیه — متصل مستقیم به GLM-4.7-Flash (متنی رایگان) + آفلاین:
- * - پاسخ‌دهی متنی شخصی‌سازی‌شده از طریق GLM-4.7-Flash
- * - گفت‌وگوی صوتی دوطرفه فارسی + چیپ‌های آماده آفلاین و آنلاین
+ * چت مربی هوشمند تغذیه — نسخهٔ ۱.۱۳.۸: کاملاً آفلاین:
+ * - پاسخ‌دهی متنی شخصی‌سازی‌شده از پایگاه دانش داخلی و پایگاه دادهٔ غذایی روی دستگاه
+ * - گفت‌وگوی صوتی دوطرفه فارسی + چیپ‌های آماده — هیچ داده‌ای از گوشی خارج نمی‌شود
  */
 @Composable
 fun AiChatScreen(nav: NavHostController) {
@@ -107,8 +107,6 @@ fun AiChatScreen(nav: NavHostController) {
     val isOnline by container.connectivity.online.collectAsState()
     val access by container.billing.accessStatusFlow(today).collectAsState(initial = AiAccessStatus())
     var showUpgradeSheet by remember { mutableStateOf(false) }
-    var upgradeQuotaHeadline by remember { mutableStateOf<String?>(null) }
-    val LOCK_NOTE_TOGGLE = "🔒 پاسخ آنلاین GLM ویژهٔ اعضای کالرو پلاس است؛ موتور آفلاین همیشه رایگان و نامحدود است."
     var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var pendingTurn by remember { mutableStateOf<CoachTurn?>(null) }
@@ -121,33 +119,9 @@ fun AiChatScreen(nav: NavHostController) {
     var speakingMsgId by remember { mutableStateOf<Long?>(null) }
     var speaking by remember { mutableStateOf(false) }
 
-    val onlineLocked = access?.hasOnlineAi == false && !settings.ai.isCustom
-    val aiModeText = when {
-        settings.aiConsent != "online" -> "🧠 حالت آفلاین همیشه فعال (لمس برای آنلاین)"
-        onlineLocked -> "🔒 آنلاین ویژهٔ پلاس — پاسخ با موتور آفلاین رایگان (لمس برای ارتقا)"
-        isOnline -> "🟢 GLM-4.7-Flash + آفلاین (لمس برای تغییر)"
-        else -> "📶 اینترنت قطع — هوش مصنوعی آفلاین فعال"
-    }
-    val aiModeColor = when {
-        settings.aiConsent != "online" || !isOnline -> Color(0xFF9DB2C4)
-        onlineLocked -> Color(0xFFF5A623)
-        else -> Green
-    }
-
-    if (settings.aiConsent.isBlank()) {
-        ConsentCard(
-            onOnline = {
-                if (access?.hasOnlineAi == false && !settings.ai.isCustom) {
-                    upgradeQuotaHeadline = LOCK_NOTE_TOGGLE
-                    showUpgradeSheet = true
-                } else {
-                    scope.launch { container.prefs.setAiConsent("online") }
-                }
-            },
-            onOffline = { scope.launch { container.prefs.setAiConsent("offline") } }
-        )
-        return
-    }
+    // نسخهٔ ۱.۱۳.۸ — هوش مصنوعی همیشه و فقط آفلاین است؛ کارت انتخاب آنلاین/آفلاین حذف شد
+    val aiModeText = "🧠 کاملاً آفلاین — هیچ داده‌ای از گوشی شما خارج نمی‌شود"
+    val aiModeColor = Teal
 
     LaunchedEffect(messages.size, sending, streamingReply.length) {
         if (messages.isNotEmpty() || streamingReply.isNotEmpty()) {
@@ -406,31 +380,15 @@ fun AiChatScreen(nav: NavHostController) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text("مربی هوشمند تغذیه", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                Text("GLM-4.7-Flash متنی + آفلاین", color = Color(0xFFCDEEE2), fontSize = 11.5.sp)
+                Text("هوش مصنوعی آفلاین — بدون نیاز به اینترنت", color = Color(0xFFCDEEE2), fontSize = 11.5.sp)
                 Spacer(Modifier.height(6.dp))
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(14.dp))
                         .background(aiModeColor.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
                         .border(1.dp, aiModeColor.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                        .clickable {
-                            val next = if (settings.aiConsent == "online") "offline" else "online"
-                            if (next == "online" && access?.hasOnlineAi == false && !settings.ai.isCustom) {
-                                upgradeQuotaHeadline = LOCK_NOTE_TOGGLE
-                                showUpgradeSheet = true
-                            } else {
-                                scope.launch {
-                                    container.prefs.setAiConsent(next)
-                                    Toast.makeText(
-                                        context,
-                                        if (next == "online") "حالت GLM-4.7-Flash متنی + آفلاین خودکار فعال شد" else "حالت کاملاً آفلاین فعال شد",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                            }
-                        }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
-                        .testTag("chat_mode_toggle_pill")
+                        .testTag("chat_mode_offline_pill")
                 ) {
                     Text(aiModeText, color = Color.White, fontSize = 11.sp)
                 }
@@ -439,7 +397,6 @@ fun AiChatScreen(nav: NavHostController) {
                     AiAccessStatusPill(
                         status = access,
                         onClick = {
-                            upgradeQuotaHeadline = null
                             showUpgradeSheet = true
                         }
                     )
@@ -460,21 +417,10 @@ fun AiChatScreen(nav: NavHostController) {
                         Text("سلام ${profile?.name ?: ""}! 👋", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "مشاور تغذیه هوشمند شما هستم — موتور آفلاین همیشه رایگان و نامحدود است؛ پاسخ آنلاین GLM با اشتراک کالرو پلاس فعال می‌شود:\n• 📋 گزارش واقعی امروز: «امروز چی خوردم؟»\n• 🧮 محاسبه چندغذایی: «۲۰۰ گرم برنج و ۱۵۰ گرم مرغ چند کالری داره؟»\n• ⚖️ مقایسه غذاها: «برنج یا ماکارونی؟»\n• 🏆 فهرست هوشمند: «غذاهای پرپروتئین» یا «شام سبک»\n• 🏃 کالری‌سوزی ورزش بر اساس وزن شما\n• 🩺 راهنمای دیابت، کبد چرب، استاپ وزنی، کم‌خونی، تیروئید و فستینگ",
+                            "مشاور تغذیه هوشمند شما هستم — کاملاً آفلاین، بدون نیاز به اینترنت و بدون ارسال هیچ داده‌ای:\n• 📋 گزارش واقعی امروز: «امروز چی خوردم؟»\n• 🧮 محاسبه چندغذایی: «۲۰۰ گرم برنج و ۱۵۰ گرم مرغ چند کالری داره؟»\n• ⚖️ مقایسه غذاها: «برنج یا ماکارونی؟»\n• 🏆 فهرست هوشمند: «غذاهای پرپروتئین» یا «شام سبک»\n• 🏃 کالری‌سوزی ورزش بر اساس وزن شما\n• 🩺 راهنمای دیابت، کبد چرب، استاپ وزنی، کم‌خونی، تیروئید و فستینگ",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        if (settings.aiConsent != "online" || !isOnline) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                if (settings.aiConsent != "online")
-                                    "⚙️ حالت آفلاین فعال است؛ پاسخ‌ها از پایگاه دانش داخلی داده می‌شود. برای پاسخ‌های متنی رایگان GLM-4.7-Flash، از نوار بالا یا تنظیمات فعالش کنید."
-                                else
-                                    "📶 اینترنت متصل نیست؛ همین حالا هم از پایگاه دانش داخلی پاسخ می‌دهم.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Teal
-                            )
-                        }
                     }
                 }
             }
@@ -758,84 +704,9 @@ fun AiChatScreen(nav: NavHostController) {
 
     if (showUpgradeSheet) {
         BazaarPremiumBottomSheet(
-            quotaHeadline = upgradeQuotaHeadline,
+            quotaHeadline = null,
             onDismiss = { showUpgradeSheet = false },
             onToast = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() }
-        )
-    }
-}
-
-/** کارت رضایت صریح پیش از استفاده از مربی هوشمند GLM-4.7-Flash */
-@Composable
-private fun ConsentCard(onOnline: () -> Unit, onOffline: () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(NavyDeep, Navy, NavyLight)))
-            .statusBarsPadding()
-            .padding(22.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Image(
-            painter = painterResource(R.drawable.img_ai_coach_1797010832409),
-            contentDescription = "مربی هوشمند تغذیه",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(84.dp)
-                .clip(CircleShape)
-                .border(2.dp, Teal, CircleShape)
-        )
-        Spacer(Modifier.height(14.dp))
-        Text(
-            "مربی هوشمند تغذیه",
-            color = Color.White,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(14.dp))
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(Modifier.padding(16.dp)) {
-                Text("حریم خصوصی و نحوه عملکرد:", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "• حالت آنلاین (GLM رایگان): با اتصال اینترنت، وضعیت روز شما و متن سوال به GLM-4.7-Flash و در صورت ارسال عکس غذا، تصویر برای تخمین کالری به GLM-4.6V-Flash ارسال می‌شود. هنگام قطعی اینترنت، برنامه خودکار از پایگاه دانش داخلی و برآورد آفلاین استفاده می‌کند.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "• فقط آفلاین: هیچ داده‌ای از گوشی خارج نمی‌شود؛ پاسخ‌ها از پایگاه دانش داخلی و پایگاه داده غذایی ساخته می‌شوند.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "این انتخاب هر زمان در «تنظیمات ← هوش مصنوعی» قابل تغییر است.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Teal,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-        }
-        Spacer(Modifier.height(18.dp))
-        PrimaryButton(
-            text = "GLM-4.7-Flash متنی + آفلاین خودکار",
-            emoji = "✨",
-            modifier = Modifier.testTag("consent_online_button"),
-            onClick = onOnline
-        )
-        Spacer(Modifier.height(10.dp))
-        PrimaryButton(
-            text = "فقط آفلاین — بدون ارسال داده",
-            emoji = "🔒",
-            container = NavyLight,
-            modifier = Modifier.testTag("consent_offline_button"),
-            onClick = onOffline
         )
     }
 }

@@ -1,15 +1,11 @@
 package ir.taghziehoshmand.app.ai
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.json.Json
 import ir.taghziehoshmand.app.data.model.Reminder
 import ir.taghziehoshmand.app.data.model.WaterLog
 import ir.taghziehoshmand.app.data.model.WeightLog
 import ir.taghziehoshmand.app.data.model.ExerciseLog
 import android.content.Context
-import android.util.Log
-import ir.taghziehoshmand.app.BuildConfig
 import ir.taghziehoshmand.app.core.DayUtil
 import ir.taghziehoshmand.app.core.Fa
 import ir.taghziehoshmand.app.core.WeightModel
@@ -23,16 +19,10 @@ import ir.taghziehoshmand.app.data.model.Food
 import ir.taghziehoshmand.app.data.model.FoodSource
 import ir.taghziehoshmand.app.data.model.MealEntry
 import ir.taghziehoshmand.app.data.model.MealType
-import ir.taghziehoshmand.app.data.prefs.AiConfig
-import ir.taghziehoshmand.app.data.prefs.Settings
 import ir.taghziehoshmand.app.data.prefs.UserPrefs
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.LocalTime
 import kotlin.math.abs
 
@@ -69,24 +59,14 @@ data class CoachTurn(
     val needsConfirmation: Boolean = false
 )
 
-/** ساختار خام JSON خروجی مدل */
-@Serializable
-private data class CoachPayload(
-    val intent: String = "",
-    val reply: String = "",
-    val actions: List<CoachAction> = emptyList(),
-    @SerialName("needs_confirmation") val needsConfirmation: Boolean = false
-)
-
 /**
- * موتور هوش مصنوعی تغذیه (GLM-4.7-Flash متنی + هوش مصنوعی آفلاین):
- * - در حالت آنلاین: از GLM-4.7-Flash (متنی رایگان) برای چت، تحلیل هفته و استخراج گفتار استفاده می‌کند.
- * - در حالت قطع اینترنت، نبود کلید ZAI_API_KEY یا انتخاب «فقط آفلاین»، به موتور آفلاین سوییچ می‌کند.
+ * موتور هوش مصنوعی تغذیه — نسخهٔ ۱.۱۳.۸: کاملاً آفلاین.
+ * همهٔ پاسخ‌ها (چت مربی، تحلیل هفته، استخراج غذا از صوت/متن) روی دستگاه و از پایگاه دانش
+ * و پایگاه دادهٔ غذایی داخلی ساخته می‌شوند؛ هیچ داده‌ای از برنامه به هیچ سروری ارسال نمی‌شود.
  */
 class AiEngine(
     private val context: Context,
     private val prefs: UserPrefs,
-    private val connectivity: ir.taghziehoshmand.app.core.ConnectivityObserver,
     private val chatDao: ChatDao,
     private val mealDao: MealDao,
     private val weightDao: WeightDao,
@@ -96,87 +76,8 @@ class AiEngine(
     private val stepDao: ir.taghziehoshmand.app.data.db.StepDao,
     private val reminderDao: ir.taghziehoshmand.app.data.db.ReminderDao,
     private val reminders: ir.taghziehoshmand.app.service.ReminderScheduler,
-    private val scope: CoroutineScope,
-    /** قفل آنلاین: کلید پیش‌فرض GLM فقط با اشتراک فعال/دورهٔ تست — سرور سفارشی کاربر مستقل است (۱.۱۳.۲) */
-    private val onlineAiUnlocked: suspend () -> Boolean = { true }
+    private val scope: CoroutineScope
 ) {
-
-    private fun isGlmBaseUrl(url: String): Boolean {
-        val u = url.trim().lowercase()
-        return u.isBlank() || u.contains("open.bigmodel.cn") || u.contains("api.z.ai")
-    }
-
-    private suspend fun hasCustomEndpoint(settings: Settings): Boolean {
-        val customKey = prefs.apiKey().trim()
-        return settings.ai.isCustom && customKey.isNotBlank() && !isGlmBaseUrl(settings.ai.baseUrl)
-    }
-
-    private suspend fun effectiveGlmKey(): String {
-        return prefs.apiKey().trim().ifBlank { BuildConfig.ZAI_API_KEY.trim() }
-    }
-
-    /** فراخوانی مستقیم مدل‌های رایگان GLM (پیش‌فرض متن GLM-4.7-Flash / قابل تغییر برای GLM-4.6V-Flash) با فال‌بک خودکار به Z.ai */
-    private suspend fun glmTextChat(
-        settings: Settings,
-        messages: List<AiMsg>,
-        maxTokens: Int = 1200,
-        temperature: Double = 0.7,
-        modelOverride: String? = null,
-        onPartial: ((String) -> Unit)? = null
-    ): String {
-        val key = effectiveGlmKey()
-        if (key.isBlank()) {
-            val label = modelOverride ?: AiConfig.GLM_MODEL
-            throw AiHttp.AiServiceException(
-                false,
-                "کلید رایگان ZAI_API_KEY برای $label تنظیم نشده است؛ از پنل Secrets در AI Studio یا بخش تنظیمات پیشرفته کلید را وارد کنید."
-            )
-        }
-        val rawBase = settings.ai.baseUrl.trim()
-        val primaryBase = if (rawBase.isNotBlank() && isGlmBaseUrl(rawBase)) rawBase else AiConfig.GLM_BASE_URL
-        val model = modelOverride ?: if (isGlmBaseUrl(rawBase)) {
-            settings.ai.model.trim().ifBlank { AiConfig.GLM_MODEL }
-        } else {
-            AiConfig.GLM_MODEL
-        }
-        val altBase = if (primaryBase.contains("open.bigmodel.cn")) AiConfig.GLM_ALT_BASE_URL else AiConfig.GLM_BASE_URL
-
-        suspend fun call(baseUrl: String): String = if (onPartial != null) {
-            AiHttp.streamChat(
-                baseUrl = baseUrl,
-                apiKey = key,
-                model = model,
-                messages = messages,
-                maxTokens = maxTokens,
-                temperature = temperature,
-                onPartial = onPartial
-            )
-        } else {
-            AiHttp.chat(
-                baseUrl = baseUrl,
-                apiKey = key,
-                model = model,
-                messages = messages,
-                maxTokens = maxTokens,
-                temperature = temperature
-            )
-        }
-
-        return try {
-            call(primaryBase)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: AiHttp.AiServiceException) {
-            val msg = e.message.orEmpty()
-            val canFallback = msg.contains("نامعتبر") || msg.contains("برقرار نشد")
-            if (canFallback && altBase != primaryBase) {
-                Log.w(ENGINE_TAG, "Primary GLM endpoint failed ($primaryBase), retrying alternate ($altBase)")
-                call(altBase)
-            } else {
-                throw e
-            }
-        }
-    }
 
     /** خلاصه وضعیت امروز برای پاسخ‌دهی */
     suspend fun snapshot(dayId: Long): UserSnapshot {
@@ -326,51 +227,14 @@ class AiEngine(
         }
     }
 
-    /** نتیجهٔ استخراج غذا از صوت/متن (آنلاین یا آفلاین) */
-    data class VoiceParseResult(val items: List<ParsedFood>, val fromCloud: Boolean)
+    /** نتیجهٔ استخراج غذا از صوت/متن — کاملاً آفلاین (نسخهٔ ۱.۱۳.۸) */
+    data class VoiceParseResult(val items: List<ParsedFood>, val fromCloud: Boolean = false)
 
     /**
-     * استخراج هوشمند غذاها از جمله گفتاری/متنی:
-     * در حالت آنلاین با GLM-4.7-Flash (یا سرور سفارشی) پارس می‌شود،
-     * و در صورت قطعی اینترنت، نبود کلید یا خطای شبکه بلافاصله روی VoiceParser آفلاین سوئیچ می‌کند.
+     * استخراج هوشمند غذاها از جمله گفتاری/متنی — کاملاً آفلاین:
+     * با VoiceParser روی پایگاه غذایی داخلی دستگاه اجرا می‌شود و هیچ داده‌ای ارسال نمی‌شود.
      */
     suspend fun parseVoiceFoods(text: String): VoiceParseResult {
-        val settings = prefs.settingsFlow.first()
-        if (settings.aiConsent != "offline" && connectivity.now() && (hasCustomEndpoint(settings) || onlineAiUnlocked())) {
-            val cloudItems = try {
-                when {
-                    hasCustomEndpoint(settings) -> {
-                        val reply = AiHttp.chat(
-                            baseUrl = settings.ai.baseUrl.trim(),
-                            apiKey = prefs.apiKey().trim(),
-                            model = settings.ai.model.trim(),
-                            messages = listOf(AiMsg("user", Prompts.VOICE_EXTRACT + text)),
-                            maxTokens = 650,
-                            temperature = 0.2
-                        )
-                        if (reply.trim() == "هیچ") emptyList() else parseFoodItems(reply)
-                    }
-                    effectiveGlmKey().isNotBlank() -> {
-                        val reply = glmTextChat(
-                            settings = settings,
-                            messages = listOf(AiMsg("user", Prompts.VOICE_EXTRACT + text)),
-                            maxTokens = 700,
-                            temperature = 0.2
-                        )
-                        if (reply.trim() == "هیچ") emptyList() else parseFoodItems(reply)
-                    }
-                    else -> emptyList()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(ENGINE_TAG, "Cloud voice parsing failed, falling back offline", e)
-                emptyList()
-            }
-            if (cloudItems.isNotEmpty()) {
-                return VoiceParseResult(cloudItems, fromCloud = true)
-            }
-        }
         val localItems = VoiceParser.parse(text, foodDao.pool())
         return VoiceParseResult(localItems, fromCloud = false)
     }
@@ -398,95 +262,7 @@ class AiEngine(
         }.sortedByDescending { it.second }.map { it.first }
     }
 
-    /** تست اتصال سریع: بررسی GLM-4.7-Flash (متنی رایگان) یا سرور سفارشی کاربر */
-    suspend fun pingService(): String {
-        return try {
-            val settings = prefs.settingsFlow.first()
-            if (hasCustomEndpoint(settings)) {
-                val reply = AiHttp.chat(
-                    baseUrl = settings.ai.baseUrl.trim(),
-                    apiKey = prefs.apiKey().trim(),
-                    model = settings.ai.model.trim(),
-                    messages = listOf(AiMsg("user", "سلام — لطفاً فقط یک کلمه بنویس: آماده")),
-                    maxTokens = 32,
-                    temperature = 0.0
-                )
-                "✅ اتصال سرویس سفارشی برقرار است (${settings.ai.model}) — پاسخ: ${reply.take(40)}"
-            } else {
-                if (!onlineAiUnlocked()) {
-                    return "🔒 پاسخ آنلاین GLM ویژهٔ اعضای کالرو پلاس است — اشتراک را از کافه‌بازار تهیه کنید"
-                }
-                val reply = glmTextChat(
-                    settings = settings,
-                    messages = listOf(AiMsg("user", "سلام — لطفاً فقط یک کلمه بنویس: آماده")),
-                    maxTokens = 128,
-                    temperature = 0.0
-                )
-                "✅ اتصال مستقیم GLM-4.7-Flash (متنی رایگان) برقرار است — پاسخ: ${reply.take(40)}"
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(ENGINE_TAG, "pingService failed", e)
-            "⛔ ${friendlyError(e)}"
-        }
-    }
-
-    /** نکته سریع روزانه مربی هوشمند برای داشبورد (با فال‌بک خودکار آفلاین) */
-    suspend fun dailyCoachTip(dayId: Long): Result<String> {
-        val settings = prefs.settingsFlow.first()
-        val snap = snapshot(dayId)
-        val offlineTip: suspend () -> Result<String> = {
-            val expert = OfflineExpert(::offlineFoodSearch)
-            Result.success(expert.reply("وضعیت امروز", snap).lines().take(3).joinToString("\n"))
-        }
-        if (settings.aiConsent == "offline" || !connectivity.now()) {
-            return offlineTip()
-        }
-        if (!hasCustomEndpoint(settings) && !onlineAiUnlocked()) {
-            return offlineTip()
-        }
-        if (!hasCustomEndpoint(settings) && effectiveGlmKey().isBlank()) {
-            return offlineTip()
-        }
-        return try {
-            val prompt = buildString {
-                append(Prompts.userContext(OfflineContext.summary(snap)))
-                append("\nفقط ۲ جمله کوتاه، انگیزه‌بخش و بسیار کاربردی به فارسی درباره ادامه امروز کاربر بنویس (بدون تیتر و بدون علامت ستاره).")
-            }
-            val messages = listOf(
-                AiMsg("system", Prompts.CHAT_SYSTEM),
-                AiMsg("user", prompt)
-            )
-            val tip = if (hasCustomEndpoint(settings)) {
-                AiHttp.chat(
-                    baseUrl = settings.ai.baseUrl.trim(),
-                    apiKey = prefs.apiKey().trim(),
-                    model = settings.ai.model.trim(),
-                    messages = messages,
-                    maxTokens = 300,
-                    temperature = 0.65
-                )
-            } else {
-                glmTextChat(
-                    settings = settings,
-                    messages = messages,
-                    maxTokens = 600,
-                    temperature = 0.65
-                )
-            }
-            if (tip.isBlank()) offlineTip() else Result.success(tip)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(ENGINE_TAG, "dailyCoachTip cloud failed, using offline fallback", e)
-            offlineTip()
-        }
-    }
-
-    /**
-     * ارسال پیام کاربر و دریافت پاسخ متنی مستقیم از GLM-4.7-Flash یا هوش مصنوعی همیشه فعال آفلاین.
-     */
+    /** ارسال پیام کاربر و دریافت پاسخ از موتور هوش مصنوعی کاملاً آفلاین (نسخهٔ ۱.۱۳.۸) */
     suspend fun sendUserMessage(
         text: String,
         dayId: Long,
@@ -499,7 +275,6 @@ class AiEngine(
             chatDao.insert(ChatMsg(role = 1, text = guard.message))
             return CoachTurn(reply = guard.message)
         }
-        val settings = prefs.settingsFlow.first()
         val snap = snapshot(dayId)
 
         offlineQuickAnswer(text)?.let {
@@ -511,42 +286,15 @@ class AiEngine(
             return CoachTurn(reply = it)
         }
 
-        val netUp = connectivity.now()
-        val onlineAllowed = settings.aiConsent == "online"
-        val hasCloudAccess = hasCustomEndpoint(settings) || effectiveGlmKey().isNotBlank()
-        val turn: CoachTurn = when {
-            !onlineAllowed ->
-                CoachTurn(offlineReply(text, snap) + "\n\n📵 حالت آفلاین فعال — پاسخ فوری از پایگاه دانش داخلی")
-
-            !netUp ->
-                CoachTurn(offlineReply(text, snap) + "\n\n📶 آفلاین — پاسخ از هوش مصنوعی داخلی داده شد")
-
-            !hasCloudAccess ->
-                CoachTurn(offlineReply(text, snap) + "\n\n🔑 کلید رایگان GLM-4.7-Flash (ZAI_API_KEY) هنوز تنظیم نشده؛ پاسخ از هوش مصنوعی داخلی داده شد")
-
-            !hasCustomEndpoint(settings) && !onlineAiUnlocked() ->
-                CoachTurn(offlineReply(text, snap) + "\n\n🔒 پاسخ آنلاین GLM ویژهٔ اعضای کالرو پلاس است — این پاسخ رایگان با موتور آفلاین داده شد")
-
-            else -> try {
-                coachViaCloud(text, snap, settings)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(ENGINE_TAG, "sendUserMessage cloud error", e)
-                val errText = friendlyError(e)
-                CoachTurn("⚠️ $errText\n\n— پاسخ پشتیبان از پایگاه دانش داخلی:\n${offlineReply(text, snap)}")
-            }
-        }
+        // نسخهٔ ۱.۱۳.۸ — پاسخ فقط و فقط آفلاین: جایگزین دیتابیس → پایگاه دانش تخصصی داخلی
+        val turn = CoachTurn(offlineReply(text, snap))
         // هشدار مشورت پزشک برای شرایط پزشکی حساس (نسخهٔ ۱.۱۳.۰)
         val finalReply = if (guard is SafetyGuard.Result.AddNote) turn.reply + "\n\n" + guard.note else turn.reply
         chatDao.insert(ChatMsg(role = 1, text = finalReply))
-        if (netUp && onlineAllowed && hasCloudAccess && (hasCustomEndpoint(settings) || onlineAiUnlocked()) && !finalReply.startsWith("⚠️")) {
-            scope.launch { runCatching { maybeExtractMemory(text, finalReply) } }
-        }
         return turn.copy(reply = finalReply)
     }
 
-    /** تحلیل هفته با GLM-4.7-Flash یا فال‌بک قاعده‌محور داخلی */
+    /** تحلیل هفته — کاملاً آفلاین با تحلیل‌گر قاعده‌محور داخلی (نسخهٔ ۱.۱۳.۸) */
     suspend fun weeklyAnalysisMessage(
         dayId: Long,
         onStreamText: (String) -> Unit = {}
@@ -569,227 +317,13 @@ class AiEngine(
             from = from,
             to = dayId
         )
-        val reply: String = if (!report.hasData) {
-            report.fallback
-        } else {
-            val snap = snapshot(dayId)
-            val question = "این آمار را مثل یک متخصص تغذیه تحلیل کن: نقاط قوت، نقاط ضعف و حداکثر سه توصیهٔ عملی و ساده بده."
-            val hasCloudAccess = hasCustomEndpoint(settings) || effectiveGlmKey().isNotBlank()
-            when {
-                settings.aiConsent == "online" && connectivity.now() && hasCloudAccess && (hasCustomEndpoint(settings) || onlineAiUnlocked()) -> try {
-                    val sys = dynamicSystemPrompt(settings)
-                    val userPrompt = Prompts.userContext(OfflineContext.summary(snap)) + "\n\n" + report.statsText + "\n\n" + question
-                    val messages = listOf(AiMsg("system", sys), AiMsg("user", userPrompt))
-                    if (hasCustomEndpoint(settings)) {
-                        AiHttp.streamChat(
-                            baseUrl = settings.ai.baseUrl.trim(),
-                            apiKey = prefs.apiKey().trim(),
-                            model = settings.ai.model.trim(),
-                            messages = messages,
-                            maxTokens = 1100,
-                            temperature = 0.65,
-                            onPartial = onStreamText
-                        )
-                    } else {
-                        glmTextChat(
-                            settings = settings,
-                            messages = messages,
-                            maxTokens = 1400,
-                            temperature = 0.65,
-                            onPartial = onStreamText
-                        )
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.e(ENGINE_TAG, "weeklyAnalysisMessage cloud error", e)
-                    "⚠️ ${friendlyError(e)}\n\n${report.fallback}"
-                }
-                else -> if (settings.aiConsent == "online" && connectivity.now() && hasCloudAccess && !hasCustomEndpoint(settings) && !onlineAiUnlocked()) {
-                    report.fallback + "\n\n🔒 تحلیل آنلاین GLM ویژهٔ اعضای کالرو پلاس است — این گزارش با موتور آفلاین ساخته شد"
-                } else {
-                    report.fallback
-                }
-            }
-        }
+        // نسخهٔ ۱.۱۳.۸ — تحلیل هفته کاملاً آفلاین با تحلیل‌گر قاعده‌محور داخلی انجام می‌شود
+        val reply = report.fallback
+
         chatDao.insert(ChatMsg(role = 1, text = reply))
         return reply
     }
 
-    private fun dynamicSystemPrompt(settings: Settings): String {
-        val sb = StringBuilder(Prompts.CHAT_SYSTEM)
-        Prompts.memorySection(settings.aiMemory)?.let {
-            sb.append("\n").append(it).append("\n")
-        }
-        if (settings.ramadanMode) {
-            sb.append("\n").append(Prompts.ramadanSection(settings.suhoorLabel(), settings.iftarLabel())).append("\n")
-        }
-        return sb.toString()
-    }
-
-    private suspend fun chatViaCloud(
-        text: String,
-        snap: UserSnapshot,
-        onStreamText: (String) -> Unit
-    ): String {
-        val settings = prefs.settingsFlow.first()
-        val sysPrompt = dynamicSystemPrompt(settings)
-        val contextSummary = Prompts.userContext(OfflineContext.summary(snap))
-        val adaptive = adaptiveInsightText()?.let { "\n$it" } ?: ""
-        val fullSystem = "$sysPrompt\n\n$contextSummary$adaptive"
-
-        val historyRows = chatDao.all().first().dropLast(1).takeLast(12)
-        val messages = mutableListOf(AiMsg("system", fullSystem))
-        historyRows.forEach {
-            messages.add(AiMsg(if (it.role == 0) "user" else "assistant", it.text))
-        }
-        messages.add(AiMsg("user", text))
-        return if (hasCustomEndpoint(settings)) {
-            AiHttp.streamChat(
-                baseUrl = settings.ai.baseUrl.trim(),
-                apiKey = prefs.apiKey().trim(),
-                model = settings.ai.model.trim(),
-                messages = messages,
-                maxTokens = 1100,
-                temperature = 0.7,
-                onPartial = onStreamText
-            )
-        } else {
-            glmTextChat(
-                settings = settings,
-                messages = messages,
-                maxTokens = 1400,
-                temperature = 0.7,
-                onPartial = onStreamText
-            )
-        }
-    }
-
-    private suspend fun maybeExtractMemory(userText: String, reply: String) {
-        val settings = prefs.settingsFlow.first()
-        val userCount = chatDao.all().first().count { it.role == 0 }
-        if (userCount % 4 != 0) return
-        val convo = "کاربر: $userText\nدستیار: ${reply.take(500)}"
-        val out = try {
-            when {
-                hasCustomEndpoint(settings) -> AiHttp.chat(
-                    baseUrl = settings.ai.baseUrl.trim(),
-                    apiKey = prefs.apiKey().trim(),
-                    model = settings.ai.model.trim(),
-                    messages = listOf(AiMsg("user", Prompts.MEMORY_EXTRACT + convo)),
-                    maxTokens = 250,
-                    temperature = 0.2
-                )
-                effectiveGlmKey().isNotBlank() -> glmTextChat(
-                    settings = settings,
-                    messages = listOf(AiMsg("user", Prompts.MEMORY_EXTRACT + convo)),
-                    maxTokens = 400,
-                    temperature = 0.2
-                )
-                else -> return
-            }
-        } catch (_: Exception) {
-            return
-        }
-        val newLines = out.lines().map { it.trim() }.filter { it.startsWith("-") && it.length > 5 }.take(4)
-        if (newLines.isEmpty()) return
-        val old = settings.aiMemory.lines().filter { it.isNotBlank() }
-        val merged = (old + newLines)
-            .distinctBy { it.trim().lowercase() }
-            .takeLast(12)
-            .joinToString("\n")
-        prefs.saveSettings(settings.copy(aiMemory = merged.take(1200)))
-    }
-    // ═══ مربی هوشمند با خروجی JSON قاعدمند و اجرای اکشن — نسخهٔ ۱.۱۳.۰ ═══
-
-    private val coachJson = Json { ignoreUnknownKeys = true; isLenient = true }
-
-    /** گفتگو با مربی: پرامپت کامل با دادهٔ واقعی اپ + تاریخچه + خروجی JSON (بدون استریم) */
-    private suspend fun coachViaCloud(text: String, snap: UserSnapshot, settings: Settings): CoachTurn {
-        val sys = Prompts.coachSystemPrompt(
-            profileSection = Prompts.profileSection(snap.profile),
-            targetsSection = Prompts.targetsSection(snap.profile),
-            allergiesSection = Prompts.allergiesSection(settings.aiMemory),
-            preferencesSection = Prompts.preferencesSection(settings.aiMemory),
-            todaySection = Prompts.todaySection(snap),
-            memorySection = settings.aiMemory.trim().ifBlank { "هنوز حافظه‌ای ثبت نشده" },
-            foodDbSection = Prompts.foodDbSection(relatedFoods(text)),
-            datetimeSection = Prompts.datetimeSection()
-        )
-        val historyRows = chatDao.all().first().dropLast(1).takeLast(12)
-        val messages = mutableListOf(AiMsg("system", sys))
-        historyRows.forEach {
-            messages.add(AiMsg(if (it.role == 0) "user" else "assistant", it.text))
-        }
-        messages.add(AiMsg("user", text))
-        // خروجی JSON است؛ استریم خام به کاربر نمایش داده نمی‌شود
-        val raw = if (hasCustomEndpoint(settings)) {
-            AiHttp.chat(
-                baseUrl = settings.ai.baseUrl.trim(),
-                apiKey = prefs.apiKey().trim(),
-                model = settings.ai.model.trim(),
-                messages = messages,
-                maxTokens = 2400,
-                temperature = 0.6
-            )
-        } else {
-            glmTextChat(
-                settings = settings,
-                messages = messages,
-                maxTokens = 2400,
-                temperature = 0.6,
-                onPartial = null
-            )
-        }
-        return parseCoachTurn(raw)
-    }
-
-    /** تبدیل خروجی خام مدل به CoachTurn — اگر JSON خراب بود، کل متن به‌عنوان پاسخ نمایش داده می‌شود */
-    private fun parseCoachTurn(raw: String): CoachTurn {
-        val cleaned = raw.trim()
-            .removePrefix("```json").removePrefix("```JSON").removePrefix("```")
-            .removeSuffix("```").trim()
-        val start = cleaned.indexOf('{')
-        val end = cleaned.lastIndexOf('}')
-        if (start < 0 || end <= start) return CoachTurn(reply = cleaned.ifBlank { raw })
-        val payload = runCatching { coachJson.decodeFromString<CoachPayload>(cleaned.substring(start, end + 1)) }
-            .getOrNull() ?: return CoachTurn(reply = cleaned)
-        return CoachTurn(
-            reply = payload.reply.ifBlank { cleaned },
-            intent = payload.intent,
-            actions = payload.actions.filter { it.type.isNotBlank() },
-            needsConfirmation = payload.needsConfirmation
-        )
-    }
-
-    /** غذاهای مرتبط با متن کاربر برای بخش «دیتابیس اپ» پرامپت — جستجوی سبک روی پایگاه غذاها */
-    private suspend fun relatedFoods(text: String): List<Food> {
-        val stop = setOf(
-            "خوردم", "خوردن", "بخورم", "خوراکی", "چقدر", "چیه", "چیست", "برای", "کالری", "پروتئین",
-            "کربوهیدرات", "چربی", "دوست", "دارم", "ندارم", "می‌کنم", "میکنم", "امروز", "دیروز", "فردا",
-            "پیشنهاد", "سلام", "می‌خوام", "میخوام", "باشه", "لطفاً", "لطفا", "کنم", "شدم", "وزنم",
-            "ممنون", "میشه", "می‌شه", "بده", "بگو", "کارت", "خوبه", "سالم", "سلامت", "چند",
-            "صبحانه", "ناهار", "شام", "میان‌وعده", "وعده", "لیوان", "قاشق", "عدد", "گرم", "بشقاب",
-            "نصف", "بالا", "پایین", "خیلی", "کمتر", "بیشتر", "هرگز", "همیشه"
-        )
-        val tokens = text.split(' ', '،', '؟', '!', '.', ':', '؛', '\u200C')
-            .map { it.trim() }
-            .filter { it.length >= 3 && it !in stop && it.none { c -> c.isDigit() } }
-            .distinct()
-            .take(10)
-        val found = mutableListOf<Food>()
-        for (tk in tokens) {
-            if (found.size >= 8) break
-            offlineFoodSearch(tk).firstOrNull()?.let { f -> if (found.none { it.id == f.id }) found.add(f) }
-        }
-        return found
-    }
-
-    /**
-     * اجرای اکشن‌های تأییدشدهٔ مربی روی دادهٔ واقعی — نسخهٔ ۱.۱۳.۰
-     * غذا فقط از دیتابیس ثبت می‌شود؛ نام‌هایی که در دیتابیس نباشند ثبت نمی‌شوند
-     * و در خلاصه اعلام می‌شوند (بدون ساخت عدد از خود).
-     */
     suspend fun executeCoachActions(actions: List<CoachAction>, dayId: Long): String {
         val profile = prefs.profileFlow.first()
         val out = mutableListOf<String>()
@@ -1017,27 +551,6 @@ class AiEngine(
         else -> a == b
     }
 
-    fun friendlyError(e: Throwable): String {
-        if (e is AiHttp.AiServiceException) return e.message ?: "خطا در سرویس هوش مصنوعی"
-        if (e is CancellationException) throw e
-        // نگاشت خطاهای رایج سرویس ابری به پیام فارسی — بدون وابستگی به firebase-ai (نسخهٔ ۱.۱۳.۳)
-        val raw = e.message.orEmpty().lowercase()
-        val cls = e.javaClass.simpleName.lowercase()
-        return when {
-            e is TimeoutCancellationException || "timeout" in cls || "timeout" in raw || "timed out" in raw ->
-                "زمان پاسخ‌گویی هوش مصنوعی آنلاین به پایان رسید؛ لطفاً دوباره تلاش کنید."
-            "quota" in cls || "quota" in raw || "429" in raw || "resource_exhausted" in raw ->
-                "سهمیه لحظه‌ای سرویس آنلاین پر شده است؛ لطفاً چند لحظه بعد دوباره امتحان کنید."
-            "stopped" in cls ->
-                "پاسخ مدل ناقص متوقف شد؛ لطفاً دوباره امتحان کنید."
-            "app check" in raw || "403" in raw ->
-                "تأیید امنیتی برای سرویس آنلاین انجام نشد؛ اینترنت را بررسی کرده و دوباره امتحان کنید."
-            "unable to resolve host" in raw || "network" in raw || "connect" in raw ->
-                "اتصال اینترنت برقرار نیست؛ از ابزارهای آفلاین استفاده می‌شود."
-            else -> e.localizedMessage?.takeIf { it.isNotBlank() } ?: "خطا در ارتباط با سرویس ابری"
-        }
-    }
-
     companion object {
         /**
          * پارس خطوط «غذا N:» از پاسخ مدل — مقاوم در برابر پیشوندهای مارک‌داون مثل - یا * یا **
@@ -1071,19 +584,5 @@ class AiEngine(
             }
             return items
         }
-    }
-}
-
-/** خلاصه متنی وضعیت کاربر برای پرامپت */
-object OfflineContext {
-    fun summary(s: UserSnapshot): String {
-        val p = s.profile
-        return listOfNotNull(
-            p?.let { "نام: ${it.name} | جنسیت: ${if (it.gender == ir.taghziehoshmand.app.core.Gender.MALE) "مرد" else "زن"} | سن: ${it.age} | قد: ${it.heightCm} سانتی‌متر | وزن: ${it.weightKg} کیلوگرم | هدف: ${it.goal.label} (${it.goalWeightKg} کیلوگرم) | سطح فعالیت: ${it.activity.label}" },
-            "کالری امروز: ${s.kcalToday.toInt()} از هدف ${s.targetKcal.toInt()} کیلوکالری",
-            "ماکرو امروز: پروتئین ${s.proteinToday.toInt()} گرم، کربوهیدرات ${s.carbToday.toInt()} گرم، چربی ${s.fatToday.toInt()} گرم",
-            "آب: ${s.waterMl} از ${s.waterGoalMl} میلی‌لیتر | ورزش: ${s.exerciseKcal.toInt()} کیلوکالری | قدم: ${s.steps}",
-            s.weightTrend?.let { "روند وزن: $it" }
-        ).joinToString("\n")
     }
 }

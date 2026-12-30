@@ -61,8 +61,6 @@ data class AiAccessStatus(
 ) {
     val canUseAi: Boolean get() = tier != AccessTier.QUOTA_EXCEEDED
     val canLogFoodAndWater: Boolean get() = isPremium || isInFreeTrial
-    /** پاسخ آنلاین (کلید پیش‌فرض GLM) فقط با اشتراک فعال یا دورهٔ تست — نسخهٔ ۱.۱۳.۲ */
-    val hasOnlineAi: Boolean get() = isPremium || isInFreeTrial
     val isTrialExpired: Boolean get() = !isPremium && !isInFreeTrial
     val newUserOfferRemainingMs: Long
         get() = if (isPremium || newUserOfferEndMs <= 0L) 0L

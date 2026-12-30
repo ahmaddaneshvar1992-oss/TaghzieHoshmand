@@ -64,7 +64,6 @@ import androidx.navigation.NavHostController
 import ir.taghziehoshmand.app.TaghzieApp
 import ir.taghziehoshmand.app.ai.OfflineSpeechModel
 import ir.taghziehoshmand.app.core.DayUtil
-import ir.taghziehoshmand.app.data.prefs.AiConfig
 import ir.taghziehoshmand.app.core.Fa
 import ir.taghziehoshmand.app.data.prefs.Settings
 import ir.taghziehoshmand.app.ui.components.BazaarPremiumCard
@@ -92,10 +91,6 @@ fun SettingsScreen(nav: NavHostController) {
     val profile by container.prefs.profileFlow.collectAsState(initial = null)
     val hcSync by container.prefs.hcSyncFlow.collectAsState(initial = false)
     var toast by remember { mutableStateOf<String?>(null) }
-    // نسخهٔ ۱.۱۰: پیکربندی اختیاری سرویس ابری هوش مصنوعی
-    var aiBase by remember(settings.ai.baseUrl) { mutableStateOf(settings.ai.baseUrl) }
-    var aiKey by remember { mutableStateOf("") }
-    var aiModel by remember(settings.ai.model) { mutableStateOf(settings.ai.model) }
     var suhoorText by remember(settings.suhoorMinute) { mutableStateOf(settings.suhoorLabel()) }
     var iftarText by remember(settings.iftarMinute) { mutableStateOf(settings.iftarLabel()) }
 
@@ -379,100 +374,20 @@ fun SettingsScreen(nav: NavHostController) {
 
             Spacer(Modifier.height(16.dp))
 
-            // هوش مصنوعی — متصل مستقیم به GLM-4.7-Flash (متنی) + آفلاین هوشمند
-            SectionTitle("هوش مصنوعی (آفلاین رایگان + آنلاین پلاس)")
+            // هوش مصنوعی — نسخهٔ ۱.۱۳.۸: کاملاً آفلاین
+            SectionTitle("هوش مصنوعی (کاملاً آفلاین)")
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(14.dp)) {
                     Text(
-                        "موتور آفلاین برای همه رایگان و نامحدود است؛ پاسخ آنلاین GLM-4.7-Flash ویژهٔ اعضای کالرو پلاس (یا دورهٔ تست ۲ روزه) است. سرور سفارشی با کلید خودتان مستقل از اشتراک کار می‌کند.",
+                        "مربی هوشمند، تحلیل هفته، ثبت صوتی غذا و پایگاه دانش تخصصی — همه روی دستگاه شما اجرا می‌شوند و هیچ داده‌ای از برنامه خارج نمی‌شود. برای همهٔ کاربران رایگان و نامحدود است.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ChoiceChip("⚡ GLM-4.7-Flash + آفلاین", settings.aiConsent != "offline", Modifier.weight(1f)) {
-                            scope.launch { container.prefs.setAiConsent("online"); toast = "حالت GLM-4.7-Flash متنی فعال شد — بدون اینترنت خودکار آفلاین می‌شود" }
-                        }
-                        ChoiceChip("📵 فقط آفلاین", settings.aiConsent == "offline", Modifier.weight(1f)) {
-                            scope.launch { container.prefs.setAiConsent("offline"); toast = "حالت فقط‌آفلاین — هیچ داده‌ای ارسال نمی‌شود" }
-                        }
-                    }
-                    if (settings.aiConsent != "offline") {
-                        Spacer(Modifier.height(10.dp))
-                        PrimaryButton(
-                            text = "تست اتصال GLM-4.7-Flash",
-                            emoji = "🔌",
-                            onClick = { scope.launch { toast = container.ai.pingService() } }
-                        )
-                        var showAdvancedAi by remember { mutableStateOf(false) }
-                        TextButton(
-                            onClick = { showAdvancedAi = !showAdvancedAi },
-                            modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()
-                        ) {
-                            Text(
-                                if (showAdvancedAi) "بستن تنظیمات پیشرفته کلید و سرور ▲" else "تنظیم کلید شخصی یا سرور سفارشی (اختیاری) ▼",
-                                color = Teal,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                        if (showAdvancedAi) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                "فقط در صورتی پر کنید که بخواهید کلید شخصی Z.ai/Zhipu یا سرور OpenAI-compatible دیگری وارد کنید (برای بازگشت به پیش‌فرض GLM-4.7-Flash، فیلدها را خالی و ذخیره کنید):",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            FaTextField(value = aiBase, onValueChange = { aiBase = it }, label = "آدرس سرویس — فقط https پذیرفته می‌شود")
-                            Spacer(Modifier.height(6.dp))
-                            FaTextField(value = aiKey, onValueChange = { aiKey = it }, label = "کلید API (با Keystore رمزنگاری می‌شود)")
-                            Spacer(Modifier.height(6.dp))
-                            FaTextField(value = aiModel, onValueChange = { aiModel = it }, label = "نام مدل (پیش‌فرض: glm-4.7-flash)")
-                            Spacer(Modifier.height(8.dp))
-                            PrimaryButton(
-                                text = "ذخیرهٔ تنظیمات",
-                                emoji = "💾",
-                                onClick = {
-                                    val clean = { s: String -> s.replace(Regex("[\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\u00AD]"), "").trim() }
-                                    val base = clean(aiBase)
-                                    val mdl = clean(aiModel)
-                                    aiBase = base
-                                    aiModel = mdl
-                                    if (base.isNotBlank() && !base.startsWith("https://")) {
-                                        toast = "آدرس سرویس باید با https:// شروع شود"
-                                    } else scope.launch {
-                                        try {
-                                            if (base.isBlank() && mdl.isBlank() && aiKey.isBlank()) {
-                                                container.prefs.setApiKey("")
-                                                container.prefs.saveSettings(settings.copy(ai = AiConfig()))
-                                                aiKey = ""
-                                                toast = "بازگشت به تنظیمات پیش‌فرض GLM-4.7-Flash ✅"
-                                            } else {
-                                                if (aiKey.isNotBlank()) container.prefs.setApiKey(aiKey)
-                                                container.prefs.saveSettings(
-                                                    settings.copy(
-                                                        ai = AiConfig(
-                                                            baseUrl = base.ifBlank { AiConfig.GLM_BASE_URL },
-                                                            model = mdl.ifBlank { AiConfig.GLM_MODEL }
-                                                        )
-                                                    )
-                                                )
-                                                aiKey = ""
-                                                toast = "✅ تنظیمات ذخیره شد — دکمه تست اتصال را بزنید"
-                                            }
-                                        } catch (e: Exception) {
-                                            aiKey = ""
-                                            toast = "⛔ خطا در ذخیرهٔ پیکربندی: ${e.message ?: e.javaClass.simpleName}"
-                                        }
-                                    }
-                                }
-                            )
-                        }
-                    }
                 }
             }
+
+            Spacer(Modifier.height(16.dp))
+
 
             // موتور گفتار آفلاین فارسی (نسخهٔ ۱.۵.۳) — مدل اختیاری Vosk
             SectionTitle("موتور گفتار آفلاین فارسی 🎙")
@@ -648,7 +563,7 @@ fun SettingsScreen(nav: NavHostController) {
                 Column(Modifier.padding(14.dp)) {
                     Text("درباره «کالرو»", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(6.dp))
-                    Text("نسخه ${Fa.num(ir.taghziehoshmand.app.BuildConfig.VERSION_NAME)} — کاملاً فارسی با هوش مصنوعی متنی GLM-4.7-Flash، چت هوشمند، ثبت صوتی و بارکد غذا، موتور گفتار و پایگاه دانش آفلاین، یادآور هوشمند وعده و آب، گزارش PDF و Excel پزشکی.", style = MaterialTheme.typography.bodySmall)
+                    Text("نسخه ${Fa.num(ir.taghziehoshmand.app.BuildConfig.VERSION_NAME)} — کاملاً فارسی با مربی هوشمند تغذیهٔ کاملاً آفلاین، چت هوشمند، ثبت صوتی و بارکد غذا، موتور گفتار و پایگاه دانش آفلاین، یادآور هوشمند وعده و آب، گزارش PDF و Excel پزشکی.", style = MaterialTheme.typography.bodySmall)
                 }
             }
 

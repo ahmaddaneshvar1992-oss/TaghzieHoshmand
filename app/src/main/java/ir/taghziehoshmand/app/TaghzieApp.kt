@@ -39,11 +39,10 @@ class AppContainer(context: Context) {
     val reminderDao get() = db.reminderDao()
     val stepDao get() = db.stepDao()
 
-    /** نسخهٔ ۱.۱۰: چت هوشمند — ابری با رضایت صریح + فال‌بک خودکار آفلاین */
+    /** مربی هوشمند تغذیه — نسخهٔ ۱.۱۳.۸: کاملاً آفلاین روی دستگاه کاربر */
     val ai: AiEngine by lazy {
         AiEngine(
-            context, prefs, connectivity, chatDao, mealDao, weightDao, exerciseDao, foodDao, waterDao, stepDao, reminderDao, reminders, appScope,
-            onlineAiUnlocked = { billing.currentAccessStatus().hasOnlineAi }
+            context, prefs, chatDao, mealDao, weightDao, exerciseDao, foodDao, waterDao, stepDao, reminderDao, reminders, appScope
         )
     }
     /** مشاهده‌گر زندهٔ اتصال اینترنت — سوئیچ خودکار ابری/آفلاین */
@@ -58,8 +57,6 @@ class AppContainer(context: Context) {
         appScope.launch { runCatching { catalog.seedFoods(foodDao) } }
         appScope.launch { runCatching { reminders.rescheduleAll() } }
         appScope.launch { runCatching { billing.ensureTrialStarted() } }
-        // نسخهٔ ۱.۱۰: مهاجرت کلید API متن‌باز قدیمی به Keystore
-        appScope.launch { runCatching { prefs.migrateLegacyApiKey() } }
         // نسخهٔ ۱.۹: پاکسازی ردیف‌های عکس‌هایی که فایل‌شان دیگر روی گوشی نیست (پس از ریستور/انتقال دستگاه)
         appScope.launch {
             runCatching {
